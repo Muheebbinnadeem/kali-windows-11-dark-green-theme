@@ -32,24 +32,36 @@ This self-contained repository transforms **Kali GNU/Linux (XFCE)** into a pixel
 |---|---|
 | ![Windows 11 Start Menu and File Explorer on Kali Linux](assets/screenshots/start-explorer-125.png) | ![Windows 11 Quick Settings Wi-Fi and Bluetooth on Kali Linux](assets/screenshots/quick-settings-125.png) |
 
-| Bilingual Voice Assistant (`"Hey Laptop"` / `Win+C`) | Built-in Desktop App Installer (`sudo`) |
+| Bilingual Voice Assistant (`"Hey Laptop"` / `Win+C`) | Microsoft Store / App Store (`sudo apt`) |
 |---|---|
-| ![Windows 11 Voice Assistant English and Urdu on Kali Linux](assets/screenshots/voice-assistant.png) | ![Windows 11 Built-in App Installer on Kali Linux](assets/screenshots/app-installer.png) |
+| ![Windows 11 Voice Assistant English and Urdu on Kali Linux](assets/screenshots/voice-assistant.png) | ![Windows 11 Built-in App Store on Kali Linux](assets/screenshots/app-installer.png) |
+
+| Clipboard History & Pinning (`Win+V` / Emoji `Win+.`) | Clean Desktop (`App Store` & `About & Info`) |
+|---|---|
+| ![Windows 11 Win+V Clipboard History with Pinning on Kali Linux](assets/screenshots/clipboard-history.png) | ![Windows 11 Clean Desktop Icons](assets/screenshots/desktop-clean-125.png) |
 
 ---
 
 ## ✨ Full Feature List
 
 - **🎯 Spacious `66px` Centered Windows 11 Taskbar (`125%` Recommended Scale / `120 DPI`)**
-  - Mathematical left-right width balancing places Start, Search, Voice Orb, Task View, Explorer, Terminal, Browser, VS Code, App Installer, Settings, and Running App icons **dead-center** on screen.
+  - Mathematical left-right width balancing places Start, Search, Voice Orb, Task View, Explorer, Terminal, Browser, VS Code, App Store, Settings, and Running App icons **dead-center** on screen.
   - **Dynamic Pin / Unpin**: Right-click any open or pinned app on the Taskbar or any app inside the Start Menu to **Pin to taskbar** or **Unpin from taskbar** (`~/.config/win11-muheeb/pinned_apps.json`).
   - **Multi-Window Hover Previews**: Hover your cursor over any running taskbar app icon to display live side-by-side thumbnail cards for every open window/tab (with one-click focus or `✕` close).
+  - **Taskbar & Desktop Right-Click Refresh**: Right-click the empty taskbar area or Desktop/Explorer folder for **`🔄 Refresh Desktop & View`**, Personalize, App Store, Clipboard, and Task Manager.
   - Crisp **monochrome Fluent vector tray icons** (`Wi-Fi + Speaker + Battery` unified Quick Settings pill & `Time/Date + Bell` Notification pill) — zero duplicate Linux `nm-applet` or `blueman` clutter.
+- **📋 Windows 11 Clipboard History (`Win + V`) & Emoji Picker (`Win + .`)**
+  - Automatically captures copied (`Ctrl+C`) and cut (`Ctrl+X`) text into persistent history (`~/.config/win11-muheeb/clipboard.json`).
+  - **Pin / Unpin** important snippets, filter copied text live, delete individual items, clear unpinned items cleanly, click any item to auto-paste, or switch to the **Emoji** tab.
 - **🎙️ Bilingual Siri-Style Voice Assistant (`"Hey Laptop"` • English + Urdu • `Win + C`)**
   - Hands-free wake-word detection (**`"Hey Laptop"`**, `"Ok Laptop"`, `"Suno Laptop"`) plus instant hotkey (`Win + C`) and animated green waveform Orb.
   - Understands **English, Roman Urdu, and Urdu script** commands (`"time batao"`, `"open browser"`, `"volume 70"`, `"wifi off karo"`, `"battery kitni hai"`, `"YouTube pe songs chalao"`, etc.) with spoken & visual replies.
-- **📦 Built-in Desktop App Installer (`Install Apps`)**
-  - Dedicated **`Install Apps`** shortcut directly on the Desktop and Taskbar — search `apt` packages, pick popular apps (`VLC`, `GIMP`, `OBS Studio`, `htop`, etc.), and install or remove via `sudo`/`pkexec` with live progress bar and output logs.
+- **🛍️ Microsoft Store Style App Store (`App Store (Install Apps)`)**
+  - Categorized Store UI (**Home & Featured**, **Internet & Social**, **Media & Creative**, **Developer & CLI**, **Productivity & Tools**, **Kali Security**, **Installed Apps**) with live `Installed ✓` badges, one-click `⬇ Get` / `▶ Open` / `Remove`, full `apt-cache` repo search, and live `sudo` progress bar + log.
+- **ℹ️ Clean Desktop & Dedicated `About & Info` Support Icon**
+  - Clean desktop wallpaper with zero center watermark (edition watermark kept strictly inside Settings & About), plus clickable **`About & Info`** icons on Desktop & Start Menu with one-click Bank Account copy & hardware details.
+- **📋 Windows 11 Clipboard History (`Win + V`)**
+  - Automatically captures copied (`Ctrl+C`) and cut (`Ctrl+X`) text items across apps, lets you **Pin / Unpin** important snippets so they survive **`Clear all`**, delete individual entries, and click any item to copy & paste straight back.
 - **📶 Complete In-Panel Wi-Fi, Bluetooth & Sound Management (`Win + A`)**
   - Scan nearby **Wi-Fi networks**, enter passwords, connect, and disconnect directly inside the bottom-right Quick Settings flyout.
   - Discover, connect, and disconnect **Bluetooth devices** and switch **Audio Output** devices without leaving the taskbar.
@@ -123,7 +135,7 @@ Press **`Win + I`** (or click the **Settings** icon on the taskbar) anytime to c
 | `Win + Print` | **Instant Fullscreen Screenshot** (`~/Pictures/Screenshots` + Clipboard) |
 | `Win + L` | **Lock Screen** |
 | `Win + D` | **Show / Toggle Desktop** |
-| `Win + V` | **Clipboard History** |
+| `Win + V` / `Win + .` | **Windows 11 Clipboard History** (Copy/Cut history, Pin/Unpin, Search & Auto-Paste) / **Emoji Picker** |
 | `Win + Tab` / `Alt + Tab` | **Task View** / **Switch Windows** |
 | `Win + Left / Right / Up / Down` | **Aero Snap** Left / Right / Maximize / Minimize |
 | `Ctrl + Win + D / F4 / Left / Right` | **Virtual Desktops** (Create / Close / Switch) |

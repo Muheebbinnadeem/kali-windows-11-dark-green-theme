@@ -12,6 +12,7 @@ import json
 import math
 import os
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -53,6 +54,23 @@ def spawn_detached(cmd):
         )
     except Exception:
         pass
+
+
+def force_present_window(win):
+    """Bring background daemon window reliably to front on X11/XFWM4."""
+    win.set_keep_above(True)
+    win.present_with_time(Gdk.CURRENT_TIME)
+    def _release():
+        win.set_keep_above(False)
+        try:
+            gw = win.get_window()
+            if gw:
+                gw.raise_()
+            win.present()
+        except Exception:
+            pass
+        return False
+    GLib.timeout_add(160, _release)
 
 
 def load_user_settings():
@@ -732,7 +750,7 @@ class TaskManagerWindow(Gtk.Window):
             psutil.cpu_percent(interval=None)
         self._load_startup()
         self.show_all()
-        self.present_with_time(Gdk.CURRENT_TIME)
+        force_present_window(self)
         self._refresh_data()
         if not self._timer_id:
             self._timer_id = GLib.timeout_add(1500, self._refresh_data)
@@ -884,7 +902,7 @@ class SettingsControlWindow(Gtk.Window):
             ("📊 Task Manager", "win11-muheeb taskmgr"),
             ("🖥️ Display Monitors", "xfce4-display-settings"),
             ("🔋 Power & Sleep", "xfce4-power-manager-settings"),
-            ("ℹ️ About Windows (winver)", "win11-muheeb winver"),
+            ("ℹ️ About & Info", "win11-muheeb winver"),
         ]:
             b = Gtk.Button(label=lbl)
             b.get_style_context().add_class("pill-btn")
@@ -892,6 +910,17 @@ class SettingsControlWindow(Gtk.Window):
             arow.pack_start(b, True, True, 0)
         ac.pack_start(arow, False, False, 0)
         box.pack_start(ac, False, False, 0)
+
+        # Settings Watermark & Developer Edition Attribution (only displayed inside Settings & About)
+        wm = self._card("Edition & Theme Attribution")
+        wml = Gtk.Label(xalign=0)
+        wml.set_line_wrap(True)
+        wml.set_markup(
+            "<span weight='700' color='#34D399'>Windows 11 Pro • Dark Green Edition — Made by Muheeb</span>\n"
+            "<span size='9400' color='#CFE3D9'>Author: <b>Muheeb Bin Nadeem</b>  •  Askari Bank Ltd: <tt>02110200000209</tt>  •  WhatsApp: <tt>0307 4171882</tt></span>"
+        )
+        wm.pack_start(wml, False, False, 0)
+        box.pack_start(wm, False, False, 0)
         return box
 
     def _build_network_page(self):
@@ -1077,151 +1106,366 @@ class SettingsControlWindow(Gtk.Window):
         if tab:
             self.switch_tab(tab)
         self._update_time_label()
-        self.present_with_time(Gdk.CURRENT_TIME)
+        force_present_window(self)
 
 
 # ==============================================================================
-#  4. BUILT-IN APP INSTALLER (SUDO APT STORE + PROGRESS BAR)
+#  4. MICROSOFT STORE / PLAY STORE STYLE APP STORE (SUDO APT + CATALOG)
 # ==============================================================================
+STORE_CATALOG = [
+    # Featured / Internet & Social
+    {"name": "Brave Browser", "pkg": "brave-browser", "bin": "brave-browser", "icon": "brave-browser", "cat": "Internet", "featured": True, "desc": "Fast privacy-focused browser with built-in ad blocker"},
+    {"name": "Firefox ESR", "pkg": "firefox-esr", "bin": "firefox-esr", "icon": "firefox-esr", "cat": "Internet", "featured": True, "desc": "Open-source web browser by Mozilla"},
+    {"name": "Chromium", "pkg": "chromium", "bin": "chromium", "icon": "chromium", "cat": "Internet", "featured": False, "desc": "Open-source Chromium web browser"},
+    {"name": "Telegram Desktop", "pkg": "telegram-desktop", "bin": "telegram-desktop", "icon": "telegram", "cat": "Internet", "featured": True, "desc": "Fast & secure cloud messaging desktop app"},
+    {"name": "qBittorrent", "pkg": "qbittorrent", "bin": "qbittorrent", "icon": "qbittorrent", "cat": "Internet", "featured": False, "desc": "Lightweight open-source BitTorrent client"},
+    {"name": "FileZilla", "pkg": "filezilla", "bin": "filezilla", "icon": "filezilla", "cat": "Internet", "featured": False, "desc": "Cross-platform FTP, FTPS and SFTP client"},
+    {"name": "Thunderbird", "pkg": "thunderbird", "bin": "thunderbird", "icon": "thunderbird", "cat": "Internet", "featured": False, "desc": "Full-featured email, calendar & RSS client"},
+
+    # Media & Creative
+    {"name": "VLC Media Player", "pkg": "vlc", "bin": "vlc", "icon": "vlc", "cat": "Media", "featured": True, "desc": "Universal multimedia player for all video & audio formats"},
+    {"name": "GIMP Image Editor", "pkg": "gimp", "bin": "gimp", "icon": "gimp", "cat": "Media", "featured": True, "desc": "Professional photo retouching & graphic design suite"},
+    {"name": "OBS Studio", "pkg": "obs-studio", "bin": "obs", "icon": "com.obsproject.Studio", "cat": "Media", "featured": True, "desc": "Screen recording & live streaming studio"},
+    {"name": "Audacity", "pkg": "audacity", "bin": "audacity", "icon": "audacity", "cat": "Media", "featured": False, "desc": "Multi-track audio editor and recorder"},
+    {"name": "Kdenlive", "pkg": "kdenlive", "bin": "kdenlive", "icon": "kdenlive", "cat": "Media", "featured": False, "desc": "Non-linear multi-track video editing studio"},
+    {"name": "Inkscape", "pkg": "inkscape", "bin": "inkscape", "icon": "org.inkscape.Inkscape", "cat": "Media", "featured": False, "desc": "Vector graphics editor for SVG & illustrations"},
+    {"name": "Flameshot", "pkg": "flameshot", "bin": "flameshot", "icon": "org.flameshot.Flameshot", "cat": "Media", "featured": False, "desc": "Feature-rich screenshot & annotation tool"},
+
+    # Developer & Terminal
+    {"name": "VS Code", "pkg": "code", "bin": "code", "icon": "com.visualstudio.code", "cat": "Developer", "featured": True, "desc": "Modern AI-ready code editor & IDE"},
+    {"name": "Git", "pkg": "git", "bin": "git", "icon": "git", "cat": "Developer", "featured": False, "desc": "Distributed version control system"},
+    {"name": "Neovim", "pkg": "neovim", "bin": "nvim", "icon": "nvim", "cat": "Developer", "featured": False, "desc": "Hyperextensible Vim-based code editor"},
+    {"name": "htop Monitor", "pkg": "htop", "bin": "htop", "icon": "htop", "cat": "Developer", "featured": True, "desc": "Interactive terminal process & CPU viewer"},
+    {"name": "btop++", "pkg": "btop", "bin": "btop", "icon": "utilities-system-monitor", "cat": "Developer", "featured": False, "desc": "Stylish modern resource monitor for terminal"},
+    {"name": "tmux", "pkg": "tmux", "bin": "tmux", "icon": "utilities-terminal", "cat": "Developer", "featured": False, "desc": "Terminal multiplexer for split panes & sessions"},
+    {"name": "Docker Engine", "pkg": "docker.io", "bin": "docker", "icon": "application-x-executable", "cat": "Developer", "featured": False, "desc": "Container runtime for isolated apps & labs"},
+    {"name": "Python 3 Pip", "pkg": "python3-pip", "bin": "pip3", "icon": "text-x-python", "cat": "Developer", "featured": False, "desc": "Official Python package installer"},
+    {"name": "Fastfetch", "pkg": "fastfetch", "bin": "fastfetch", "icon": "utilities-terminal", "cat": "Developer", "featured": False, "desc": "Blazing-fast neofetch-style system info tool"},
+
+    # Productivity & Utilities
+    {"name": "LibreOffice Suite", "pkg": "libreoffice", "bin": "libreoffice", "icon": "libreoffice-writer", "cat": "Utilities", "featured": True, "desc": "Full Word, Excel & PowerPoint compatible office suite"},
+    {"name": "GParted", "pkg": "gparted", "bin": "gparted", "icon": "gparted", "cat": "Utilities", "featured": False, "desc": "Graphical disk partition manager"},
+    {"name": "Timeshift", "pkg": "timeshift", "bin": "timeshift-gtk", "icon": "timeshift", "cat": "Utilities", "featured": False, "desc": "System restore & snapshot backup utility"},
+    {"name": "Disk Usage Analyzer", "pkg": "baobab", "bin": "baobab", "icon": "org.gnome.baobab", "cat": "Utilities", "featured": False, "desc": "Visual treemap storage space explorer"},
+    {"name": "Calculator", "pkg": "gnome-calculator", "bin": "gnome-calculator", "icon": "accessories-calculator", "cat": "Utilities", "featured": False, "desc": "Scientific & programmer desktop calculator"},
+    {"name": "BleachBit", "pkg": "bleachbit", "bin": "bleachbit", "icon": "bleachbit", "cat": "Utilities", "featured": False, "desc": "Free disk space cleaner & cache optimizer"},
+
+    # Kali Security Suite
+    {"name": "Nmap", "pkg": "nmap", "bin": "nmap", "icon": "nmap", "cat": "Security", "featured": True, "desc": "Network discovery and security port auditing scanner"},
+    {"name": "Wireshark", "pkg": "wireshark", "bin": "wireshark", "icon": "wireshark", "cat": "Security", "featured": True, "desc": "Deep network protocol analyzer & packet sniffer"},
+    {"name": "Burp Suite", "pkg": "burpsuite", "bin": "burpsuite", "icon": "burpsuite", "cat": "Security", "featured": False, "desc": "Web application security testing & proxy platform"},
+    {"name": "SQLMap", "pkg": "sqlmap", "bin": "sqlmap", "icon": "utilities-terminal", "cat": "Security", "featured": False, "desc": "Automatic SQL injection & database takeover tool"},
+    {"name": "Hydra", "pkg": "hydra", "bin": "hydra", "icon": "security-high", "cat": "Security", "featured": False, "desc": "Parallel network login cracker supporting 50+ protocols"},
+    {"name": "Aircrack-ng", "pkg": "aircrack-ng", "bin": "aircrack-ng", "icon": "network-wireless", "cat": "Security", "featured": False, "desc": "Complete Wi-Fi security auditing suite"},
+    {"name": "Gobuster", "pkg": "gobuster", "bin": "gobuster", "icon": "system-search", "cat": "Security", "featured": False, "desc": "High-speed directory & DNS brute-forcing tool"},
+]
+
+
 class AppInstallerWindow(Gtk.Window):
-    """Click Desktop 'Install Apps' -> type any Linux/Kali app name -> install via sudo/pkexec."""
+    """Microsoft Store / Play Store style Windows 11 App Store backed by sudo apt-get."""
 
     def __init__(self, on_close=None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.on_close = on_close
-        self.set_title("App Installer")
-        self.set_default_size(760, 560)
+        self.set_title("App Store")
+        self.set_default_size(980, 660)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("delete-event", lambda *_: (self.hide(), self.on_close() if self.on_close else None, True)[2])
 
         self._installing = False
         self._pulse_id = None
+        self._active_cat = "Home"
+        self._apt_results = []
+        self._installed_cache = set()
+        self._refresh_installed_cache()
 
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        card.get_style_context().add_class("mica-card")
-        self.add(card)
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        root.get_style_context().add_class("mica-card")
+        self.add(root)
 
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        body.set_margin_top(18)
-        body.set_margin_bottom(16)
-        body.set_margin_start(20)
-        body.set_margin_end(20)
-        card.pack_start(body, True, True, 0)
+        # Left Store Navigation Rail
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        rail.set_size_request(210, -1)
+        rail.set_margin_top(16)
+        rail.set_margin_bottom(16)
+        rail.set_margin_start(14)
+        rail.set_margin_end(10)
 
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        tl = Gtk.Label(xalign=0)
-        tl.set_markup("<span size='14000' weight='700' color='#34D399'>App Installer (apt / sudo)</span>")
-        hdr.pack_start(tl, True, True, 0)
-        cb = Gtk.Button(label="Close")
-        cb.get_style_context().add_class("pill-btn")
-        cb.connect("clicked", lambda *_: (self.hide(), self.on_close() if self.on_close else None))
-        hdr.pack_end(cb, False, False, 0)
-        body.pack_start(hdr, False, False, 0)
+        brand = Gtk.Label(xalign=0)
+        brand.set_markup("<span size='14000' weight='700' color='#34D399'>🛍️  App Store</span>")
+        brand.set_margin_bottom(8)
+        rail.pack_start(brand, False, False, 0)
 
-        # Input + Search + Install Buttons
+        self.cat_btns = {}
+        cats = [
+            ("Home", "🏠  Home & Featured"),
+            ("Internet", "🌐  Internet & Social"),
+            ("Media", "🎨  Media & Creative"),
+            ("Developer", "🛠️  Developer & CLI"),
+            ("Utilities", "📄  Productivity & Tools"),
+            ("Security", "🛡️  Kali Security"),
+            ("Installed", "✓  Installed Apps"),
+        ]
+        for cid, clbl in cats:
+            b = Gtk.Button(label=clbl)
+            b.get_child().set_xalign(0)
+            b.get_style_context().add_class("accent-btn" if cid == "Home" else "pill-btn")
+            b.connect("clicked", lambda _, c=cid: self._select_cat(c))
+            self.cat_btns[cid] = b
+            rail.pack_start(b, False, False, 0)
+
+        rail.pack_start(Gtk.Box(), True, True, 0)
+
+        ref_b = Gtk.Button(label="🔄  Refresh Store")
+        ref_b.get_style_context().add_class("pill-btn")
+        ref_b.connect("clicked", lambda *_: (self._refresh_installed_cache(), self._render_cards()))
+        rail.pack_start(ref_b, False, False, 0)
+
+        close_b = Gtk.Button(label="Close")
+        close_b.get_style_context().add_class("pill-btn")
+        close_b.connect("clicked", lambda *_: (self.hide(), self.on_close() if self.on_close else None))
+        rail.pack_start(close_b, False, False, 0)
+
+        root.pack_start(rail, False, False, 0)
+        root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+
+        # Main Store Content
+        main_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        main_col.set_margin_top(16)
+        main_col.set_margin_bottom(14)
+        main_col.set_margin_start(16)
+        main_col.set_margin_end(16)
+        root.pack_start(main_col, True, True, 0)
+
+        # Search + Direct APT Install Row
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.pkg_entry = Gtk.Entry()
-        self.pkg_entry.set_placeholder_text("Enter app/package name (e.g. vlc, gimp, htop, nmap, obs-studio)...")
+        self.pkg_entry.set_placeholder_text("Search apps in Store or type any Linux package name (e.g. vlc, nmap, neovim)...")
         self.pkg_entry.get_style_context().add_class("search-pill")
-        self.pkg_entry.connect("activate", lambda *_: self._run_apt("install"))
+        self.pkg_entry.connect("changed", lambda *_: self._render_cards())
+        self.pkg_entry.connect("activate", lambda *_: self._search_apt())
         top.pack_start(self.pkg_entry, True, True, 0)
 
-        sbtn = Gtk.Button(label="🔍 Search")
+        sbtn = Gtk.Button(label="🔍 Search APT")
         sbtn.get_style_context().add_class("pill-btn")
         sbtn.connect("clicked", lambda *_: self._search_apt())
         top.pack_start(sbtn, False, False, 0)
 
         self.inst_btn = Gtk.Button(label="⬇ Install (sudo)")
         self.inst_btn.get_style_context().add_class("accent-btn")
-        self.inst_btn.connect("clicked", lambda *_: self._run_apt("install"))
+        self.inst_btn.connect("clicked", lambda *_: self._run_apt("install", self.pkg_entry.get_text().strip()))
         top.pack_start(self.inst_btn, False, False, 0)
+        main_col.pack_start(top, False, False, 0)
 
-        self.rem_btn = Gtk.Button(label="🗑 Remove")
-        self.rem_btn.get_style_context().add_class("pill-btn")
-        self.rem_btn.connect("clicked", lambda *_: self._run_apt("remove"))
-        top.pack_start(self.rem_btn, False, False, 0)
-        body.pack_start(top, False, False, 0)
+        self.cat_title = Gtk.Label(xalign=0)
+        self.cat_title.set_markup("<span size='12000' weight='700' color='#ECFDF5'>Featured Apps</span>")
+        main_col.pack_start(self.cat_title, False, False, 0)
 
-        # Quick Popular Apps Row
-        qcard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        qcard.get_style_context().add_class("widget-subcard")
-        ql = Gtk.Label(label="Popular Apps (Click to fill or install)", xalign=0)
-        ql.get_style_context().add_class("section-title")
-        qcard.pack_start(ql, False, False, 0)
-        qgrid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        for lbl, pkg in [
-            ("🎬 VLC", "vlc"),
-            ("🎨 GIMP", "gimp"),
-            ("🎥 OBS Studio", "obs-studio"),
-            ("📊 htop", "htop"),
-            ("💾 GParted", "gparted"),
-            ("🎧 Audacity", "audacity"),
-            ("📦 Neofetch", "fastfetch"),
-        ]:
-            b = Gtk.Button(label=lbl)
-            b.get_style_context().add_class("pill-btn")
-            b.connect("clicked", lambda _, p=pkg: (self.pkg_entry.set_text(p), self.pkg_entry.grab_focus()))
-            qgrid.pack_start(b, True, True, 0)
-        qcard.pack_start(qgrid, False, False, 0)
-        body.pack_start(qcard, False, False, 0)
+        # Scrollable 2-Column Store Card Grid
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.cards_flow = Gtk.FlowBox()
+        self.cards_flow.set_valign(Gtk.Align.START)
+        self.cards_flow.set_max_children_per_line(2)
+        self.cards_flow.set_min_children_per_line(2)
+        self.cards_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.cards_flow.set_column_spacing(10)
+        self.cards_flow.set_row_spacing(10)
+        sc.add(self.cards_flow)
+        main_col.pack_start(sc, True, True, 0)
 
-        # Progress Bar + Status
-        self.status_lbl = Gtk.Label(label="Ready — type any package name and click Install (sudo).", xalign=0)
+        # Bottom Progress + Collapsible Log Area
+        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.status_lbl = Gtk.Label(label="Click any app's Install button or type a package name above.", xalign=0)
         self.status_lbl.get_style_context().add_class("muted-label")
-        body.pack_start(self.status_lbl, False, False, 0)
+        status_row.pack_start(self.status_lbl, True, True, 0)
+
+        self.log_toggle = Gtk.ToggleButton(label="Show Install Log")
+        self.log_toggle.get_style_context().add_class("pill-btn")
+        self.log_toggle.connect("toggled", lambda b: self.log_sc.set_visible(b.get_active()))
+        status_row.pack_end(self.log_toggle, False, False, 0)
+        main_col.pack_start(status_row, False, False, 0)
 
         self.pb = Gtk.ProgressBar()
         self.pb.set_fraction(0.0)
-        body.pack_start(self.pb, False, False, 0)
+        main_col.pack_start(self.pb, False, False, 0)
 
-        # Live Output Log
-        sc = Gtk.ScrolledWindow()
-        sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.log_sc = Gtk.ScrolledWindow()
+        self.log_sc.set_size_request(-1, 115)
+        self.log_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.log_view = Gtk.TextView()
         self.log_view.set_editable(False)
         self.log_view.set_monospace(True)
         self.log_buf = self.log_view.get_buffer()
-        sc.add(self.log_view)
-        body.pack_start(sc, True, True, 0)
+        self.log_sc.add(self.log_view)
+        main_col.pack_start(self.log_sc, False, False, 0)
+
+        self._render_cards()
+
+    def _refresh_installed_cache(self):
+        installed = set()
+        for app in STORE_CATALOG:
+            if app.get("bin") and shutil.which(app["bin"]):
+                installed.add(app["pkg"])
+        self._installed_cache = installed
+
+    def _select_cat(self, cid):
+        self._active_cat = cid
+        self._apt_results = []
+        for k, b in self.cat_btns.items():
+            ctx = b.get_style_context()
+            ctx.remove_class("accent-btn")
+            ctx.remove_class("pill-btn")
+            ctx.add_class("accent-btn" if k == cid else "pill-btn")
+        self._render_cards()
+
+    def _load_app_icon(self, icon_name, size=40):
+        theme = Gtk.IconTheme.get_default()
+        for cand in (icon_name, "system-software-install", "application-x-executable"):
+            if not cand:
+                continue
+            try:
+                pb = theme.load_icon(cand, size, Gtk.IconLookupFlags.FORCE_SIZE)
+                if pb:
+                    return Gtk.Image.new_from_pixbuf(pb)
+            except Exception:
+                pass
+        return Gtk.Image.new_from_icon_name("system-software-install", Gtk.IconSize.DND)
+
+    def _make_store_card(self, item):
+        pkg = item["pkg"]
+        installed = pkg in self._installed_cache or (item.get("bin") and bool(shutil.which(item["bin"])))
+
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        card.get_style_context().add_class("widget-subcard")
+        card.set_size_request(340, -1)
+
+        card.pack_start(self._load_app_icon(item.get("icon"), 40), False, False, 2)
+
+        info_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title_lbl = Gtk.Label(xalign=0)
+        title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        title_lbl.set_markup(f"<span size='10800' weight='700' color='#ECFDF5'>{GLib.markup_escape_text(item['name'])}</span>")
+        info_col.pack_start(title_lbl, False, False, 0)
+
+        meta_lbl = Gtk.Label(xalign=0)
+        badge = "Installed ✓" if installed else item.get("cat", "Package")
+        col = "#34D399" if installed else "#9EB3A8"
+        meta_lbl.set_markup(f"<span size='8600' color='{col}'>{GLib.markup_escape_text(pkg)} • {GLib.markup_escape_text(badge)}</span>")
+        info_col.pack_start(meta_lbl, False, False, 0)
+
+        desc_lbl = Gtk.Label(xalign=0)
+        desc_lbl.set_line_wrap(True)
+        desc_lbl.set_lines(2)
+        desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        desc_lbl.set_max_width_chars(34)
+        desc_lbl.set_markup(f"<span size='8800' color='#CFE3D9'>{GLib.markup_escape_text(item.get('desc', ''))}</span>")
+        info_col.pack_start(desc_lbl, False, False, 0)
+        card.pack_start(info_col, True, True, 0)
+
+        btn_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        btn_col.set_valign(Gtk.Align.CENTER)
+        if installed:
+            if item.get("bin"):
+                ob = Gtk.Button(label="▶ Open")
+                ob.get_style_context().add_class("accent-btn")
+                ob.connect("clicked", lambda _, b=item["bin"]: spawn_detached(b))
+                btn_col.pack_start(ob, False, False, 0)
+            rb = Gtk.Button(label="Remove")
+            rb.get_style_context().add_class("pill-btn")
+            rb.connect("clicked", lambda _, p=pkg: self._run_apt("remove", p))
+            btn_col.pack_start(rb, False, False, 0)
+        else:
+            ib = Gtk.Button(label="⬇ Get")
+            ib.get_style_context().add_class("accent-btn")
+            ib.connect("clicked", lambda _, p=pkg: self._run_apt("install", p))
+            btn_col.pack_start(ib, False, False, 0)
+        card.pack_end(btn_col, False, False, 0)
+        return card
+
+    def _render_cards(self):
+        for ch in self.cards_flow.get_children():
+            self.cards_flow.remove(ch)
+
+        q = self.pkg_entry.get_text().strip().lower()
+        items = []
+        if self._apt_results and q:
+            items = self._apt_results
+            self.cat_title.set_markup(f"<span size='11500' weight='700' color='#ECFDF5'>APT Results for “{GLib.markup_escape_text(q)}”</span>")
+        elif q:
+            items = [
+                a for a in STORE_CATALOG
+                if q in a["name"].lower() or q in a["pkg"].lower() or q in a["desc"].lower()
+            ]
+            self.cat_title.set_markup(f"<span size='11500' weight='700' color='#ECFDF5'>Matching Store Apps (Press Enter to search full APT repo)</span>")
+        elif self._active_cat == "Home":
+            items = [a for a in STORE_CATALOG if a.get("featured")]
+            self.cat_title.set_markup("<span size='11500' weight='700' color='#ECFDF5'>Featured &amp; Top Picks</span>")
+        elif self._active_cat == "Installed":
+            items = [a for a in STORE_CATALOG if a["pkg"] in self._installed_cache or (a.get("bin") and shutil.which(a["bin"]))]
+            self.cat_title.set_markup("<span size='11500' weight='700' color='#ECFDF5'>Installed Store Apps</span>")
+        else:
+            items = [a for a in STORE_CATALOG if a["cat"] == self._active_cat]
+            self.cat_title.set_markup(f"<span size='11500' weight='700' color='#ECFDF5'>{GLib.markup_escape_text(self._active_cat)} Apps</span>")
+
+        if not items and q:
+            items = [{"name": q, "pkg": q, "bin": q, "icon": q, "cat": "APT", "desc": "Direct package install via sudo apt-get"}]
+
+        for item in items:
+            self.cards_flow.add(self._make_store_card(item))
+        self.cards_flow.show_all()
 
     def _append_log(self, line):
         it = self.log_buf.get_end_iter()
         self.log_buf.insert(it, line)
-        adj = self.log_view.get_parent().get_vadjustment()
+        adj = self.log_sc.get_vadjustment()
         adj.set_value(adj.get_upper())
         return False
 
     def _search_apt(self):
         q = self.pkg_entry.get_text().strip()
         if not q:
+            self._apt_results = []
+            self._render_cards()
             return
-        self.log_buf.set_text("")
-        self.status_lbl.set_text(f"Searching apt repository for '{q}'...")
+        self.status_lbl.set_text(f"Searching Kali/Debian APT repository for '{q}'...")
 
         def _w():
-            out = run_cmd(f"apt-cache search --names-only {shlex.quote(q)} | head -n 25", timeout=5.0)
+            out = run_cmd(f"apt-cache search --names-only {shlex.quote(q)} | head -n 20", timeout=5.0)
             if not out:
                 out = run_cmd(f"apt-cache search {shlex.quote(q)} | head -n 20", timeout=5.0)
-            GLib.idle_add(self._append_log, out or f"No package found matching '{q}'.\n")
-            GLib.idle_add(self.status_lbl.set_text, "Search complete. Type exact package name to install.")
+            parsed = []
+            for ln in out.splitlines():
+                if " - " in ln:
+                    pkg, desc = ln.split(" - ", 1)
+                    pkg = pkg.strip()
+                    parsed.append({"name": pkg.title(), "pkg": pkg, "bin": pkg, "icon": pkg, "cat": "APT Repo", "desc": desc.strip()})
+
+            def _apply():
+                self._apt_results = parsed
+                self._render_cards()
+                self.status_lbl.set_text(f"Found {len(parsed)} APT packages for '{q}'.")
+                return False
+
+            GLib.idle_add(_apply)
 
         threading.Thread(target=_w, daemon=True).start()
 
-    def _run_apt(self, action):
+    def _run_apt(self, action, raw_pkg=""):
         if self._installing:
             return
-        raw = self.pkg_entry.get_text().strip()
-        # Allow alphanumeric package names only for safe command execution
+        raw = (raw_pkg or self.pkg_entry.get_text()).strip()
         pkgs = [p for p in raw.split() if p.replace("-", "").replace(".", "").replace("+", "").isalnum()]
         if not pkgs:
-            self.status_lbl.set_text("Please enter a valid package name (e.g. vlc, htop).")
+            self.status_lbl.set_text("Please enter or select a valid package name (e.g. vlc, htop).")
             return
 
         pkg_str = " ".join(pkgs)
         self._installing = True
         self.inst_btn.set_sensitive(False)
-        self.rem_btn.set_sensitive(False)
         self.log_buf.set_text("")
+        self.log_toggle.set_active(True)
+        self.log_sc.show()
         self.status_lbl.set_text(f"Running sudo apt {action} {pkg_str}...")
         self._pulse_id = GLib.timeout_add(90, lambda: (self.pb.pulse(), self._installing)[1])
 
@@ -1231,7 +1475,6 @@ class AppInstallerWindow(Gtk.Window):
             else:
                 cmd = f"DEBIAN_FRONTEND=noninteractive apt-get remove -y {pkg_str}"
 
-            # Use passwordless sudo if available, otherwise pkexec graphical sudo prompt
             has_nopass = subprocess.run("sudo -n true", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
             full_cmd = ["sudo", "bash", "-c", cmd] if has_nopass else ["pkexec", "bash", "-c", cmd]
 
@@ -1253,10 +1496,11 @@ class AppInstallerWindow(Gtk.Window):
                     self._pulse_id = None
                 self.pb.set_fraction(1.0 if rc == 0 else 0.0)
                 self.inst_btn.set_sensitive(True)
-                self.rem_btn.set_sensitive(True)
+                self._refresh_installed_cache()
+                self._render_cards()
                 if rc == 0:
                     self.status_lbl.set_text(f"Success: {pkg_str} {action}ed!")
-                    spawn_detached(f"notify-send 'App Installer' '{pkg_str} {action}ed successfully!'")
+                    spawn_detached(f"notify-send 'App Store' '{pkg_str} {action}ed successfully!'")
                 else:
                     self.status_lbl.set_text(f"Failed (exit {rc}). Check package name or sudo password.")
                 return False
@@ -1266,6 +1510,10 @@ class AppInstallerWindow(Gtk.Window):
         threading.Thread(target=_w, daemon=True).start()
 
     def present_win(self):
+        self._refresh_installed_cache()
+        self._render_cards()
         self.show_all()
-        self.present_with_time(Gdk.CURRENT_TIME)
+        if not self.log_toggle.get_active():
+            self.log_sc.hide()
+        force_present_window(self)
         GLib.idle_add(self.pkg_entry.grab_focus)

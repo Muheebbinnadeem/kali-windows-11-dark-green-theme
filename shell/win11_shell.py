@@ -18,6 +18,7 @@ import ast
 import calendar
 import datetime
 import getpass
+import hashlib
 import json
 import operator
 import os
@@ -61,6 +62,7 @@ STATE_FILE = os.path.join(RUNTIME_DIR, "win11_muheeb_shell.json")
 SOCK_PATH = os.path.join(RUNTIME_DIR, "win11_shell.sock")
 NIGHTLIGHT_STATE = os.path.join(RUNTIME_DIR, "win11_nightlight.on")
 SETTINGS_PATH = os.path.expanduser("~/.config/win11-muheeb/settings.json")
+CLIPBOARD_PATH = os.path.expanduser("~/.config/win11-muheeb/clipboard.json")
 
 _CACHED_APPS = None
 _DAEMON_MODE = False
@@ -192,6 +194,49 @@ window.win11-flyout {
 .rec-row:hover {
     background-color: rgba(52, 211, 153, 0.12);
     border-color: rgba(52, 211, 153, 0.20);
+}
+.clip-card {
+    background-color: rgba(24, 38, 31, 0.94);
+    border: 1px solid rgba(52, 211, 153, 0.20);
+    border-radius: 10px;
+    padding: 6px 8px;
+    color: #ECFDF5;
+}
+.clip-card:hover {
+    background-color: rgba(31, 51, 41, 0.98);
+    border-color: rgba(52, 211, 153, 0.45);
+}
+.clip-card-pinned {
+    background-color: rgba(16, 48, 35, 0.96);
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    border-left: 3px solid #10B981;
+    border-radius: 10px;
+    padding: 6px 8px;
+    color: #ECFDF5;
+}
+.clip-card-pinned:hover {
+    background-color: rgba(20, 62, 44, 0.98);
+    border-color: #34D399;
+}
+.clip-icon-btn {
+    background-color: rgba(34, 52, 43, 0.85);
+    border: 1px solid rgba(52, 211, 153, 0.18);
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #D1FAE5;
+    font-size: 9.5pt;
+}
+.clip-icon-btn:hover {
+    background-color: rgba(16, 185, 129, 0.28);
+    border-color: #34D399;
+}
+.clip-pin-active {
+    background-color: #059669;
+    border: 1px solid #34D399;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #FFFFFF;
+    font-size: 9.5pt;
 }
 .qs-tile {
     background-color: rgba(29, 45, 37, 0.92);
@@ -843,7 +888,7 @@ class StartMenuFlyout(BaseFlyout):
             ("Task Manager", ["utilities-system-monitor"], f"python3 '{me}' taskmgr", ["win11-taskmgr"], "taskmgr"),
             ("Control Panel", ["preferences-desktop", "preferences-system"], f"python3 '{me}' controlpanel", ["win11-controlpanel"], "controlpanel"),
             ("Task View", [os.path.join(icons_dir, "win11-taskview.svg")], f"python3 '{me}' taskview", ["win11-taskview"], "taskview"),
-            ("About Win11", [os.path.join(icons_dir, "win11-start.svg")], f"python3 '{me}' winver", ["win11-winver"], "winver"),
+            ("About & Info", [os.path.join(icons_dir, "win11-info.svg"), os.path.join(icons_dir, "win11-start.svg")], f"python3 '{me}' winver", ["win11-winver", "about & info"], "winver"),
             ("Downloads", ["folder-download"], f"thunar '{os.path.expanduser('~/Downloads')}'", ["downloads"], "downloads"),
             ("Documents", ["folder-documents"], f"thunar '{os.path.expanduser('~/Documents')}'", ["documents"], "documents"),
             ("Text Editor", ["org.xfce.mousepad", "accessories-text-editor"], "mousepad", ["mousepad"], "mousepad"),
@@ -2263,16 +2308,18 @@ class WinXMenu(BaseFlyout):
             "m": f"python3 '{me}' taskmgr",
         }
         items = [
-            ("Installed Apps", "xfce4-appfinder"),
+            ("App Store (Install Apps)", f"python3 '{me}' installapp"),
+            ("Clipboard History  (Win+V)", f"python3 '{me}' clipboard"),
             ("Wi-Fi & Bluetooth  (A)", f"python3 '{me}' control"),
             ("Control Panel", f"python3 '{me}' controlpanel"),
-            ("System About (winver)", f"python3 '{me}' winver"),
+            ("About & Support Info", f"python3 '{me}' winver"),
             ("Terminal  (T)", "qterminal || xfce4-terminal"),
             ("Task Manager  (M)", f"python3 '{me}' taskmgr"),
             ("Settings  (N)", f"python3 '{me}' settings"),
             ("File Explorer  (E)", "thunar"),
             ("Search  (S)", f"python3 '{me}' search"),
             ("Run  (R)", f"python3 '{me}' run"),
+            ("Refresh Desktop", "xfdesktop --reload"),
         ]
         for lbl, cmd in items:
             b = Gtk.Button(label=lbl)
@@ -2424,9 +2471,10 @@ class WidgetsFlyout(BaseFlyout):
         ncard.pack_start(nt, False, False, 0)
         for k, v in [
             ("Win / Ctrl+Esc", "Start Menu"),
-            ("Win + Tab", "Task View & Virtual Desktops"),
-            ("Ctrl + Shift + Esc", "Task Manager"),
-            ("Win + A  /  Win + I", "Quick Settings  /  Control Panel"),
+            ("Win + V  /  Win + .", "Clipboard History  /  Emoji"),
+            ("Win + C  /  Hey Laptop", "Voice Assistant (EN + Urdu)"),
+            ("Win + Tab  /  Ctrl+Shift+Esc", "Task View  /  Task Manager"),
+            ("Win + A  /  Win + I", "Quick Settings  /  Settings"),
             ("Win + Shift + S", "Snipping Tool Screenshot"),
         ]:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
@@ -2558,39 +2606,72 @@ class SettingsDialog(BaseFlyout):
 
 class WinverDialog(BaseFlyout):
     def __init__(self, repo_root):
-        super().__init__(540, 430, align="dialog", close_on_blur=False)
+        super().__init__(580, 480, align="dialog", close_on_blur=False)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         card.get_style_context().add_class("mica-card")
         self.add(card)
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        body.set_margin_top(22)
+        body.set_margin_top(20)
         body.set_margin_bottom(18)
-        body.set_margin_start(26)
-        body.set_margin_end(26)
+        body.set_margin_start(24)
+        body.set_margin_end(24)
         card.pack_start(body, True, True, 0)
 
         lh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         lh.set_halign(Gtk.Align.CENTER)
         lh.pack_start(make_win11_logo_drawing(40), False, False, 0)
         lt = Gtk.Label()
-        lt.set_markup("<span size='21000' weight='700' color='#ECFDF5'>Windows 11</span>")
+        lt.set_markup("<span size='20500' weight='700' color='#ECFDF5'>About &amp; Support Info</span>")
         lh.pack_start(lt, False, False, 0)
-        body.pack_start(lh, False, False, 4)
+        body.pack_start(lh, False, False, 2)
 
-        body.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        body.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
-        info = Gtk.Label(xalign=0)
-        info.set_line_wrap(True)
-        info.set_markup(
+        # Support & Account Card highlighted prominently
+        acct_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        acct_card.get_style_context().add_class("widget-subcard")
+        acct_lbl = Gtk.Label(xalign=0)
+        acct_lbl.set_line_wrap(True)
+        acct_lbl.set_markup(
             f"<span weight='700' size='11500' color='#34D399'>{BRAND_EDITION}</span>\n"
-            f"Version 24H2 • 125% Display Scale (Kali GNU/Linux Rolling)\n\n"
-            f"Author: <b>{BRAND_AUTHOR}</b>  •  Portfolio: <b>Muheebbinnadeem.cv</b>\n"
-            "💖 Support Project:\n"
-            "  • <b>Askari Bank Limited</b>: <tt>02110200000209</tt>\n"
-            "  • <b>WhatsApp</b>: <tt>0307 4171882</tt>"
+            f"<span size='10200' color='#ECFDF5'>Author &amp; Developer: <b>{BRAND_AUTHOR}</b> (<i>Made by Muheeb</i>)</span>\n\n"
+            "🏦 <b>Askari Bank Limited</b>\n"
+            "Account No: <span size='12500' weight='700' color='#34D399'><tt>02110200000209</tt></span>\n"
+            "💬 WhatsApp: <b><tt>0307 4171882</tt></b>   •   🌐 <b>Muheebbinnadeem.cv</b>"
         )
-        body.pack_start(info, True, True, 0)
+        acct_card.pack_start(acct_lbl, False, False, 0)
+
+        cp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cp_btn = Gtk.Button(label="📋 Copy Account No")
+        cp_btn.get_style_context().add_class("accent-btn")
+        cp_status = Gtk.Label(label="")
+        cp_status.get_style_context().add_class("muted-label")
+        cp_btn.connect(
+            "clicked",
+            lambda *_: (
+                copy_text_to_system_clipboard("02110200000209"),
+                cp_status.set_text("Copied!"),
+            ),
+        )
+        cp_row.pack_start(cp_btn, False, False, 0)
+        cp_row.pack_start(cp_status, False, False, 4)
+        acct_card.pack_start(cp_row, False, False, 2)
+        body.pack_start(acct_card, False, False, 0)
+
+        # Live System Specs Card
+        sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        sys_card.get_style_context().add_class("widget-subcard")
+        host = socket.gethostname()
+        ram_gb = f"{psutil.virtual_memory().total / (1024**3):.1f} GB RAM" if psutil else "Kali Linux"
+        cores = f"{os.cpu_count() or 4} CPU Threads"
+        sys_lbl = Gtk.Label(xalign=0)
+        sys_lbl.set_markup(
+            f"<span size='9800' color='#CFE3D9'><b>Device:</b> {GLib.markup_escape_text(host)}  •  {cores}  •  {ram_gb}\n"
+            "<b>Edition:</b> Version 24H2 • 125% Scale (Kali GNU/Linux XFCE)</span>"
+        )
+        sys_card.pack_start(sys_lbl, False, False, 0)
+        body.pack_start(sys_card, False, False, 0)
 
         brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         web_b = Gtk.Button(label="🌐 Muheebbinnadeem.cv")
@@ -2613,6 +2694,338 @@ class WinverDialog(BaseFlyout):
         body.pack_end(brow, False, False, 0)
 
 
+def load_clipboard_data():
+    default_data = {"pinned": [], "history": []}
+    try:
+        if os.path.isfile(CLIPBOARD_PATH):
+            raw = json.load(open(CLIPBOARD_PATH, "r", encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {
+                    "pinned": raw.get("pinned", []) if isinstance(raw.get("pinned"), list) else [],
+                    "history": raw.get("history", []) if isinstance(raw.get("history"), list) else [],
+                }
+    except Exception:
+        pass
+    return default_data
+
+
+def save_clipboard_data(data):
+    os.makedirs(os.path.dirname(CLIPBOARD_PATH), exist_ok=True)
+    tmp_path = CLIPBOARD_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp_path, CLIPBOARD_PATH)
+
+
+def record_clipboard_text(text):
+    if not text or not text.strip():
+        return False
+    # Cap stored item size to 100 KB so huge copies never slow down JSON
+    text = text[:102400]
+    data = load_clipboard_data()
+    now_ts = int(time.time())
+    digest = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()[:16]
+
+    for item in data["pinned"]:
+        if item.get("text") == text:
+            item["ts"] = now_ts
+            save_clipboard_data(data)
+            return True
+
+    data["history"] = [h for h in data["history"] if h.get("text") != text]
+    data["history"].insert(0, {"id": f"{digest}-{now_ts}", "text": text, "ts": now_ts})
+    data["history"] = data["history"][:30]
+    save_clipboard_data(data)
+    return True
+
+
+def toggle_clipboard_pin(item_id):
+    data = load_clipboard_data()
+    for idx, item in enumerate(data["history"]):
+        if item.get("id") == item_id:
+            data["history"].pop(idx)
+            data["pinned"].insert(0, item)
+            save_clipboard_data(data)
+            return True
+    for idx, item in enumerate(data["pinned"]):
+        if item.get("id") == item_id:
+            data["pinned"].pop(idx)
+            data["history"].insert(0, item)
+            data["history"] = data["history"][:30]
+            save_clipboard_data(data)
+            return False
+    return False
+
+
+def delete_clipboard_item(item_id):
+    data = load_clipboard_data()
+    data["pinned"] = [p for p in data["pinned"] if p.get("id") != item_id]
+    data["history"] = [h for h in data["history"] if h.get("id") != item_id]
+    save_clipboard_data(data)
+
+
+def clear_unpinned_clipboard():
+    data = load_clipboard_data()
+    data["history"] = []
+    save_clipboard_data(data)
+
+
+def copy_text_to_system_clipboard(text):
+    try:
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        cb.set_text(text, -1)
+        cb.store()
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            ["xclip", "-selection", "clipboard"],
+            input=text.encode("utf-8", errors="ignore"),
+            timeout=0.6,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+
+
+def paste_into_previous_window():
+    try:
+        wid = run_cmd("xdotool getactivewindow").strip()
+        wcls = run_cmd(f"xprop -id {wid} WM_CLASS 2>/dev/null").lower() if wid else ""
+        is_term = any(t in wcls for t in ("terminal", "kitty", "alacritty", "urxvt", "xterm", "konsole"))
+        combo = "ctrl+shift+v" if is_term else "ctrl+v"
+        subprocess.run(
+            ["xdotool", "key", "--clearmodifiers", combo],
+            timeout=0.6,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+
+
+class ClipboardFlyout(BaseFlyout):
+    """Windows 11 Clipboard History (Win + V) & Emoji Picker (Win + .) with Pin/Unpin, Search & Click-to-Paste."""
+
+    EMOJI_CATS = [
+        ("Smileys", ["😀", "😂", "🥰", "😎", "🤩", "🤔", "😅", "😭", "🙏", "👍", "🔥", "❤️", "💯", "✨", "🎉", "👏"]),
+        ("Work & Tech", ["💻", "🖥️", "📱", "⌨️", "🖱️", "🔒", "🔑", "🛡️", "📦", "🚀", "⚡", "⚙️", "📁", "📋", "🔍", "📊"]),
+        ("Status & Arrows", ["✅", "❌", "⚠️", "ℹ️", "📌", "🔔", "🔄", "⬇️", "⬆️", "➡️", "⬅️", "⭐", "💎", "🌙", "☀️", "💚"]),
+    ]
+
+    def __init__(self, initial_tab="clipboard"):
+        super().__init__(432, 540, align="center")
+        self.active_tab = initial_tab
+        # Sync latest clipboard text before rendering so immediate Win+V never misses latest Ctrl+C / Ctrl+X
+        try:
+            cur_text = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
+            if cur_text:
+                record_clipboard_text(cur_text)
+        except Exception:
+            pass
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        card.get_style_context().add_class("mica-card")
+        self.add(card)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        body.set_margin_top(14)
+        body.set_margin_bottom(10)
+        body.set_margin_start(16)
+        body.set_margin_end(16)
+        card.pack_start(body, True, True, 0)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_lbl = Gtk.Label(xalign=0)
+        title_lbl.set_markup("<span size='12800' weight='700' color='#ECFDF5'>Clipboard</span>")
+        hdr.pack_start(title_lbl, False, False, 0)
+
+        self.tab_clip = Gtk.Button(label="📋 Clipboard")
+        self.tab_clip.get_style_context().add_class("tab-active" if initial_tab == "clipboard" else "tab-inactive")
+        self.tab_clip.connect("clicked", lambda *_: self._switch_tab("clipboard"))
+        hdr.pack_start(self.tab_clip, False, False, 2)
+
+        self.tab_emoji = Gtk.Button(label="😊 Emoji")
+        self.tab_emoji.get_style_context().add_class("tab-active" if initial_tab == "emoji" else "tab-inactive")
+        self.tab_emoji.connect("clicked", lambda *_: self._switch_tab("emoji"))
+        hdr.pack_start(self.tab_emoji, False, False, 0)
+
+        self.clr_btn = Gtk.Button(label="Clear all")
+        self.clr_btn.set_tooltip_text("Clear unpinned items (keeps pinned items)")
+        self.clr_btn.get_style_context().add_class("pill-btn")
+        self.clr_btn.connect("clicked", lambda *_: (clear_unpinned_clipboard(), self._rebuild_items()))
+        hdr.pack_end(self.clr_btn, False, False, 0)
+        body.pack_start(hdr, False, False, 0)
+
+        # Quick filter search bar
+        self.filter_entry = Gtk.Entry()
+        self.filter_entry.set_placeholder_text("Filter copied text...")
+        self.filter_entry.get_style_context().add_class("inline-entry")
+        self.filter_entry.connect("changed", lambda *_: self._rebuild_items())
+        body.pack_start(self.filter_entry, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sc.add(self.list_box)
+        self.stack.add_named(sc, "clipboard")
+
+        esc = Gtk.ScrolledWindow()
+        esc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        ebox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        for cat, ems in self.EMOJI_CATS:
+            cl = Gtk.Label(label=cat, xalign=0)
+            cl.get_style_context().add_class("section-title")
+            ebox.pack_start(cl, False, False, 0)
+            grid = Gtk.Grid()
+            grid.set_column_spacing(4)
+            grid.set_row_spacing(4)
+            for idx, em in enumerate(ems):
+                eb = Gtk.Button(label=em)
+                eb.get_style_context().add_class("app-tile")
+                eb.connect("clicked", lambda _, ch=em: self._select_and_paste(ch, record=False))
+                grid.attach(eb, idx % 8, idx // 8, 1, 1)
+            ebox.pack_start(grid, False, False, 0)
+        esc.add(ebox)
+        self.stack.add_named(esc, "emoji")
+        body.pack_start(self.stack, True, True, 0)
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        footer.get_style_context().add_class("mica-footer")
+        f_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        f_inner.set_margin_top(9)
+        f_inner.set_margin_bottom(9)
+        f_inner.set_margin_start(16)
+        f_inner.set_margin_end(16)
+        footer.pack_start(f_inner, True, True, 0)
+        hint = Gtk.Label(xalign=0)
+        hint.set_markup("<span size='9200' color='#9EB3A8'>Click item to paste • Pin keeps text saved across clears</span>")
+        f_inner.pack_start(hint, True, True, 0)
+        card.pack_end(footer, False, False, 0)
+
+        self._rebuild_items()
+        GLib.idle_add(lambda: (self._switch_tab(initial_tab), False)[1])
+
+    def _switch_tab(self, name):
+        self.active_tab = name
+        for btn, k in ((self.tab_clip, "clipboard"), (self.tab_emoji, "emoji")):
+            ctx = btn.get_style_context()
+            ctx.remove_class("tab-active")
+            ctx.remove_class("tab-inactive")
+            ctx.add_class("tab-active" if name == k else "tab-inactive")
+        self.stack.set_visible_child_name(name)
+        self.clr_btn.set_visible(name == "clipboard")
+        self.filter_entry.set_visible(name == "clipboard")
+
+    @staticmethod
+    def _format_age(ts):
+        diff = max(0, int(time.time()) - int(ts or 0))
+        if diff < 60:
+            return "Just now"
+        if diff < 3600:
+            return f"{diff // 60}m ago"
+        if diff < 86400:
+            return f"{diff // 3600}h ago"
+        return datetime.datetime.fromtimestamp(ts).strftime("%b %d")
+
+    def _make_entry_card(self, item, is_pinned):
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        outer.get_style_context().add_class("clip-card-pinned" if is_pinned else "clip-card")
+
+        text = item.get("text", "")
+        iid = item.get("id", "")
+        clean_preview = " ".join(text.strip().splitlines())
+        if len(clean_preview) > 135:
+            clean_preview = clean_preview[:132] + "..."
+
+        copy_btn = Gtk.Button()
+        copy_btn.set_relief(Gtk.ReliefStyle.NONE)
+        vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        txt_lbl = Gtk.Label(xalign=0)
+        txt_lbl.set_line_wrap(True)
+        txt_lbl.set_lines(3)
+        txt_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        txt_lbl.set_max_width_chars(38)
+        txt_lbl.set_markup(f"<span size='10000' color='#ECFDF5'>{GLib.markup_escape_text(clean_preview)}</span>")
+        vb.pack_start(txt_lbl, False, False, 0)
+
+        meta = f"📌 Pinned • {len(text)} chars" if is_pinned else f"{self._format_age(item.get('ts'))} • {len(text)} chars"
+        meta_lbl = Gtk.Label(xalign=0)
+        meta_lbl.set_markup(f"<span size='8600' color='#6EE7B7'>{GLib.markup_escape_text(meta)}</span>" if is_pinned else f"<span size='8600' color='#9EB3A8'>{GLib.markup_escape_text(meta)}</span>")
+        vb.pack_start(meta_lbl, False, False, 0)
+
+        copy_btn.add(vb)
+        copy_btn.connect("clicked", lambda _, t=text: self._select_and_paste(t))
+        outer.pack_start(copy_btn, True, True, 0)
+
+        btns = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        btns.set_valign(Gtk.Align.CENTER)
+
+        pin_btn = Gtk.Button(label="📌" if not is_pinned else "Unpin")
+        pin_btn.set_tooltip_text("Unpin from clipboard" if is_pinned else "Pin to clipboard")
+        pin_btn.get_style_context().add_class("clip-pin-active" if is_pinned else "clip-icon-btn")
+        pin_btn.connect("clicked", lambda _, i=iid: (toggle_clipboard_pin(i), self._rebuild_items()))
+        btns.pack_start(pin_btn, False, False, 0)
+
+        del_btn = Gtk.Button(label="✕")
+        del_btn.set_tooltip_text("Delete item")
+        del_btn.get_style_context().add_class("clip-icon-btn")
+        del_btn.connect("clicked", lambda _, i=iid: (delete_clipboard_item(i), self._rebuild_items()))
+        btns.pack_start(del_btn, False, False, 0)
+
+        outer.pack_end(btns, False, False, 0)
+        return outer
+
+    def _rebuild_items(self):
+        for ch in self.list_box.get_children():
+            self.list_box.remove(ch)
+
+        data = load_clipboard_data()
+        q = self.filter_entry.get_text().strip().lower() if hasattr(self, "filter_entry") else ""
+        pinned = [x for x in data.get("pinned", []) if not q or q in x.get("text", "").lower()]
+        history = [x for x in data.get("history", []) if not q or q in x.get("text", "").lower()]
+
+        if pinned:
+            plbl = Gtk.Label(xalign=0)
+            plbl.set_markup("<span size='9400' weight='700' color='#34D399'>PINNED ITEMS</span>")
+            self.list_box.pack_start(plbl, False, False, 0)
+            for item in pinned:
+                self.list_box.pack_start(self._make_entry_card(item, True), False, False, 0)
+
+        if history:
+            hlbl = Gtk.Label(xalign=0)
+            hlbl.set_markup("<span size='9400' weight='700' color='#9EB3A8'>RECENT COPIES &amp; CUTS</span>")
+            hlbl.set_margin_top(4 if pinned else 0)
+            self.list_box.pack_start(hlbl, False, False, 0)
+            for item in history:
+                self.list_box.pack_start(self._make_entry_card(item, False), False, False, 0)
+
+        if not pinned and not history:
+            empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            empty.set_margin_top(70)
+            e1 = Gtk.Label()
+            e1.set_markup("<span size='12500' weight='700' color='#ECFDF5'>Nothing in clipboard yet</span>")
+            e2 = Gtk.Label()
+            e2.set_line_wrap(True)
+            e2.set_markup("<span size='9800' color='#9EB3A8'>Copy (Ctrl+C) or Cut (Ctrl+X) any text anywhere.\nPress Win+V anytime to reuse or pin it.</span>")
+            empty.pack_start(e1, False, False, 0)
+            empty.pack_start(e2, False, False, 0)
+            self.list_box.pack_start(empty, False, False, 0)
+
+        self.list_box.show_all()
+
+    def _select_and_paste(self, text, record=True):
+        copy_text_to_system_clipboard(text)
+        if record:
+            record_clipboard_text(text)
+        self.close_flyout()
+        GLib.timeout_add(130, lambda: (paste_into_previous_window(), False)[1])
+
+
 class ShellDaemon:
     """Persistent resident Windows 11 shell server for <15ms instant flyout & app opening."""
 
@@ -2624,10 +3037,32 @@ class ShellDaemon:
         self.taskmgr_win = None
         self.settings_win = None
         self.installer_win = None
+        self._last_clip_hash = ""
+        self._clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        self._clipboard.connect("owner-change", lambda *_: self._poll_clipboard())
+        GLib.timeout_add(900, self._poll_clipboard_timer)
         # Pre-warm app list in background immediately at daemon boot
         threading.Thread(target=get_all_apps, daemon=True).start()
         if load_user_settings().get("auto_time", True):
             sync_internet_time_async(interactive_auth=False)
+
+    def _poll_clipboard_timer(self):
+        self._poll_clipboard()
+        return True
+
+    def _poll_clipboard(self):
+        try:
+            self._clipboard.request_text(self._on_clip_text)
+        except Exception:
+            pass
+
+    def _on_clip_text(self, _cb, text):
+        if not text or not text.strip():
+            return
+        h = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()
+        if h != self._last_clip_hash:
+            self._last_clip_hash = h
+            record_clipboard_text(text)
 
     def _clear_flyout(self):
         if self.active_flyout is not None:
@@ -2716,6 +3151,10 @@ def build_flyout_for_mode(mode, repo_root):
         return RunDialog()
     if mode == "winx":
         return WinXMenu()
+    if mode == "clipboard":
+        return ClipboardFlyout("clipboard")
+    if mode == "emoji":
+        return ClipboardFlyout("emoji")
     if mode == "winver":
         return WinverDialog(repo_root)
     return StartMenuFlyout(repo_root)

@@ -1194,6 +1194,8 @@ class Win11Taskbar(Gtk.Window):
 
         self.connect("draw", self._on_draw_bg)
         self.connect("realize", self._on_realize)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", self._on_bar_button_press)
         screen.connect("size-changed", lambda *_: self._reposition_and_strut())
 
         root_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -1423,6 +1425,27 @@ class Win11Taskbar(Gtk.Window):
                 )
         except Exception:
             pass
+
+    def _on_bar_button_press(self, _, event):
+        if event.button != 3:
+            return False
+        menu = Gtk.Menu()
+        entries = [
+            ("🔄  Refresh Desktop & Taskbar", lambda: (spawn("xfdesktop --reload"), self.rebuild_pinned_slots(), self.sync_windows())),
+            ("📋  Clipboard History (Win + V)", lambda: trigger_shell("clipboard")),
+            ("😊  Emoji Picker (Win + .)", lambda: trigger_shell("emoji")),
+            ("🛍️  Microsoft / App Store", lambda: trigger_shell("installapp")),
+            ("📊  Task Manager (Ctrl+Shift+Esc)", lambda: trigger_shell("taskmgr")),
+            ("⚙️  Taskbar Settings (Win + I)", lambda: trigger_shell("settings")),
+            ("ℹ️  About & Support Info", lambda: trigger_shell("winver")),
+        ]
+        for lbl, fn in entries:
+            mi = Gtk.MenuItem(label=lbl)
+            mi.connect("activate", lambda _, cb=fn: cb())
+            menu.append(mi)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
 
     def _on_draw_bg(self, widget, ctx):
         alloc = widget.get_allocation()

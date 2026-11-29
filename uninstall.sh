@@ -42,7 +42,7 @@ fi
 
 [ -f "$BACKUP_DIR/gtk-3.0/bookmarks" ] && cp -f "$BACKUP_DIR/gtk-3.0/bookmarks" "$HOME/.config/gtk-3.0/bookmarks"
 [ -f "$BACKUP_DIR/Thunar/uca.xml" ] && cp -f "$BACKUP_DIR/Thunar/uca.xml" "$HOME/.config/Thunar/uca.xml"
-rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop" "$HOME/Desktop/Install-Apps.desktop" "$HOME/.local/bin/winver" "$HOME/.local/bin/win11-muheeb"
+rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop" "$HOME/Desktop/Install-Apps.desktop" "$HOME/Desktop/About-Info.desktop" "$HOME/.local/bin/winver" "$HOME/.local/bin/win11-muheeb"
 
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
     if [ -f "$rc" ]; then

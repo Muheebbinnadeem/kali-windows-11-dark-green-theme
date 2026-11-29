@@ -302,7 +302,7 @@ def render_clock_pill():
     emit_img(
         out,
         f"python3 '{SHELL_PY}' notifications",
-        f"{now.strftime('%A, %B %d, %Y')}\nNotifications & Calendar (Win+N) • Made by Muheeb",
+        f"{now.strftime('%A, %B %d, %Y')}\nNotifications & Calendar (Win+N)",
     )
 
 
@@ -400,7 +400,7 @@ def render_widgets_pill():
     ctx.fill()
 
     draw_two_lines(
-        ctx, "24°C", "Muheeb",
+        ctx, "24°C", "Mostly clear",
         x_anchor=41, align="left",
         size1=13.2, size2=12.0,
         col1=(0.95, 0.99, 0.97, 0.97),
@@ -409,7 +409,7 @@ def render_widgets_pill():
     )
 
     surf.write_to_png(out)
-    emit_img(out, f"python3 '{SHELL_PY}' widgets", "Widgets Board (Win+W) • Made by Muheeb")
+    emit_img(out, f"python3 '{SHELL_PY}' widgets", "Widgets Board (Win+W)")
 
 
 def render_lang_pill():

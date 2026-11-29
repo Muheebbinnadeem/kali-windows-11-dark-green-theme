@@ -9,7 +9,7 @@ case "${1:-help}" in
     apply)
         python3 "$INSTALL_DIR/bin/configure_xfce_win11.py"
         ;;
-    start|search|control|notifications|widgets|taskview|taskmgr|installapp|snip|snip-full|run|winx|settings|controlpanel|time|winver)
+    start|search|control|notifications|widgets|taskview|taskmgr|installapp|clipboard|emoji|snip|snip-full|run|winx|settings|controlpanel|time|winver)
         exec python3 "$SHELL_PY" "$1"
         ;;
     voice)

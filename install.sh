@@ -114,6 +114,30 @@ new_actions = [
         "description": "Open current folder in Terminal",
         "directories": True,
     },
+    {
+        "icon": "view-refresh",
+        "name": "Refresh Desktop & View",
+        "unique-id": "9911002",
+        "command": "sh -c 'xfdesktop --reload; xdotool key F5 >/dev/null 2>&1 || true'",
+        "description": "Refresh desktop icons and active window",
+        "directories": True,
+    },
+    {
+        "icon": os.path.join(install_dir, "assets", "icons", "win11-settings.svg"),
+        "name": "Personalize & Display",
+        "unique-id": "9911003",
+        "command": f"python3 '{shell_py}' settings",
+        "description": "Open Windows 11 Settings",
+        "directories": True,
+    },
+    {
+        "icon": os.path.join(install_dir, "assets", "icons", "win11-store.svg"),
+        "name": "App Store (Install Apps)",
+        "unique-id": "9911004",
+        "command": f"python3 '{shell_py}' installapp",
+        "description": "Browse and install apps",
+        "directories": True,
+    },
 ]
 
 for spec in new_actions:

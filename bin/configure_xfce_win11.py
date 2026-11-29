@@ -152,7 +152,8 @@ def configure_all_win11_shortcuts(shell_py):
         "Print": f"python3 '{shell_py}' snip",                    # PrtScn -> Win11 Snipping Tool Bar
         "<Super>Print": f"python3 '{shell_py}' snip-full",        # Win + PrtScn -> Instant Fullscreen Screenshot
         "<Super>l": "xflock4",                                    # Win + L -> Lock Screen
-        "<Super>v": "xfce4-popup-clipman",                        # Win + V -> Clipboard History
+        "<Super>v": f"python3 '{shell_py}' clipboard",            # Win + V -> Native Windows 11 Clipboard History
+        "<Super>period": f"python3 '{shell_py}' emoji",           # Win + . -> Emoji & Symbols Picker
         "<Super>Tab": f"python3 '{shell_py}' taskview",             # Win + Tab -> Native Windows 11 Task View
         "<Primary><Shift>Escape": f"python3 '{shell_py}' taskmgr", # Ctrl + Shift + Esc -> Win11 Task Manager
         "<Super>pause": f"python3 '{shell_py}' winver",           # Win + Pause -> About Windows
@@ -279,8 +280,8 @@ def main():
             "[Desktop Entry]\n"
             "Version=1.0\n"
             "Type=Application\n"
-            "Name=Install Apps\n"
-            "Comment=Search & install Linux applications with sudo\n"
+            "Name=App Store (Install Apps)\n"
+            "Comment=Browse, search & install apps with sudo\n"
             f"Exec=python3 '{shell_py}' installapp\n"
             f"Icon={store_icon}\n"
             "Terminal=false\n"
@@ -289,6 +290,57 @@ def main():
         )
     os.chmod(installer_desktop, 0o755)
     sh(f"gio set '{installer_desktop}' metadata::trusted true")
+
+    info_desktop = os.path.join(desktop_dir, "About-Info.desktop")
+    info_icon = os.path.join(icons_dir, "win11-info.svg")
+    with open(info_desktop, "w", encoding="utf-8") as f:
+        f.write(
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            "Name=About & Info\n"
+            "Comment=Windows 11 Edition Info & Support Account Details\n"
+            f"Exec=python3 '{shell_py}' winver\n"
+            f"Icon={info_icon}\n"
+            "Terminal=false\n"
+            "StartupNotify=true\n"
+            "Categories=System;\n"
+        )
+    os.chmod(info_desktop, 0o755)
+    sh(f"gio set '{info_desktop}' metadata::trusted true")
+
+    # Sync Desktop & Folder Right-Click Context Actions (Refresh, Personalize, App Store, Terminal)
+    try:
+        import xml.etree.ElementTree as ET
+        uca_path = os.path.expanduser("~/.config/Thunar/uca.xml")
+        if os.path.isfile(uca_path):
+            root = ET.parse(uca_path).getroot()
+        else:
+            root = ET.Element("actions")
+        for act in list(root.findall("action")):
+            if act.findtext("unique-id", "").startswith("991100"):
+                root.remove(act)
+        uca_specs = [
+            ("Open in Windows Terminal", "9911001", "sh -c 'cd %f && (qterminal || xfce4-terminal || x-terminal-emulator)'", os.path.join(icons_dir, "win11-terminal.svg"), "Open folder in Terminal"),
+            ("Refresh Desktop & View", "9911002", "sh -c 'xfdesktop --reload; xdotool key F5 >/dev/null 2>&1 || true'", "view-refresh", "Refresh desktop icons and active window"),
+            ("Personalize & Display", "9911003", f"python3 '{shell_py}' settings", os.path.join(icons_dir, "win11-settings.svg"), "Open Windows 11 Settings"),
+            ("App Store (Install Apps)", "9911004", f"python3 '{shell_py}' installapp", store_icon, "Browse and install apps"),
+        ]
+        for nm, uid, cmd, ic, desc in uca_specs:
+            el = ET.SubElement(root, "action")
+            ET.SubElement(el, "icon").text = ic
+            ET.SubElement(el, "name").text = nm
+            ET.SubElement(el, "submenu").text = ""
+            ET.SubElement(el, "unique-id").text = uid
+            ET.SubElement(el, "command").text = cmd
+            ET.SubElement(el, "description").text = desc
+            ET.SubElement(el, "range").text = "*"
+            ET.SubElement(el, "patterns").text = "*"
+            ET.SubElement(el, "directories")
+        os.makedirs(os.path.dirname(uca_path), exist_ok=True)
+        ET.ElementTree(root).write(uca_path, encoding="UTF-8", xml_declaration=True)
+    except Exception:
+        pass
 
     # 5. Start Instant Shell Daemon + Native Windows 11 Dock Taskbar + Voice Assistant Daemon
     sh("pkill -x xfce4-panel")
