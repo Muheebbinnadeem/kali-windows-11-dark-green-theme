@@ -1006,7 +1006,7 @@ class SettingsControlWindow(Gtk.Window):
             btn.get_style_context().add_class("rec-row")
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             t = Gtk.Label(xalign=0)
-            t.set_markup(f"<span weight='700' color='#34D399'>{title}</span>")
+            t.set_markup(f"<span weight='700' color='#34D399'>{GLib.markup_escape_text(title)}</span>")
             d = Gtk.Label(label=desc, xalign=0)
             d.get_style_context().add_class("muted-label")
             vb.pack_start(t, False, False, 0)
