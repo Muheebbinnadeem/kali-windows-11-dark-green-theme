@@ -32,13 +32,9 @@ This self-contained repository transforms **Kali GNU/Linux (XFCE)** into a pixel
 |---|---|
 | ![Windows 11 Start Menu and File Explorer on Kali Linux](assets/screenshots/start-explorer-125.png) | ![Windows 11 Quick Settings Wi-Fi and Bluetooth on Kali Linux](assets/screenshots/quick-settings-125.png) |
 
-| Bilingual Voice Assistant (`"Hey Laptop"` / `Win+C`) | Microsoft Store / App Store (`sudo apt`) |
+| Microsoft Store / App Store (`sudo apt`) | Clean Desktop (`App Store` & `About & Info`) |
 |---|---|
-| ![Windows 11 Voice Assistant English and Urdu on Kali Linux](assets/screenshots/voice-assistant.png) | ![Windows 11 Built-in App Store on Kali Linux](assets/screenshots/app-installer.png) |
-
-| Clipboard History & Pinning (`Win+V` / Emoji `Win+.`) | Clean Desktop (`App Store` & `About & Info`) |
-|---|---|
-| ![Windows 11 Win+V Clipboard History with Pinning on Kali Linux](assets/screenshots/clipboard-history.png) | ![Windows 11 Clean Desktop Icons](assets/screenshots/desktop-clean-125.png) |
+| ![Windows 11 Built-in App Store on Kali Linux](assets/screenshots/app-installer.png) | ![Windows 11 Clean Desktop Icons](assets/screenshots/desktop-clean-125.png) |
 
 ---
 
