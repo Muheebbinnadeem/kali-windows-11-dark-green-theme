@@ -109,7 +109,8 @@ def sync_internet_time_async(callback=None, interactive_auth=False):
             cfg["timezone"] = tz
         if http_dt is not None:
             offset_sec = http_dt.timestamp() - time.time()
-            cfg["ntp_offset_sec"] = round(offset_sec, 2) if abs(offset_sec) > 5 else 0
+            # Apply soft offset for minute-level skew only; ignore exact timezone/RTC-local 5h jumps
+            cfg["ntp_offset_sec"] = round(offset_sec, 2) if (10 < abs(offset_sec) < 1800) else 0
         save_user_settings(cfg)
 
         # Apply OS-level timezone + NTP via timedatectl (or pkexec if requested)
@@ -167,8 +168,8 @@ class TaskViewOverlay(Gtk.Window):
         display = Gdk.Display.get_default()
         mon = display.get_primary_monitor() or display.get_monitor(0)
         g = mon.get_geometry()
-        self.set_size_request(g.width, g.height - 60)
-        self.resize(g.width, g.height - 60)
+        self.set_size_request(g.width, g.height - 66)
+        self.resize(g.width, g.height - 66)
         self.move(g.x, g.y)
 
         self.wnck = Wnck.Screen.get_default()
@@ -1077,3 +1078,194 @@ class SettingsControlWindow(Gtk.Window):
             self.switch_tab(tab)
         self._update_time_label()
         self.present_with_time(Gdk.CURRENT_TIME)
+
+
+# ==============================================================================
+#  4. BUILT-IN APP INSTALLER (SUDO APT STORE + PROGRESS BAR)
+# ==============================================================================
+class AppInstallerWindow(Gtk.Window):
+    """Click Desktop 'Install Apps' -> type any Linux/Kali app name -> install via sudo/pkexec."""
+
+    def __init__(self, on_close=None):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.on_close = on_close
+        self.set_title("App Installer")
+        self.set_default_size(760, 560)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.connect("delete-event", lambda *_: (self.hide(), self.on_close() if self.on_close else None, True)[2])
+
+        self._installing = False
+        self._pulse_id = None
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        card.get_style_context().add_class("mica-card")
+        self.add(card)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        body.set_margin_top(18)
+        body.set_margin_bottom(16)
+        body.set_margin_start(20)
+        body.set_margin_end(20)
+        card.pack_start(body, True, True, 0)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        tl = Gtk.Label(xalign=0)
+        tl.set_markup("<span size='14000' weight='700' color='#34D399'>App Installer (apt / sudo)</span>")
+        hdr.pack_start(tl, True, True, 0)
+        cb = Gtk.Button(label="Close")
+        cb.get_style_context().add_class("pill-btn")
+        cb.connect("clicked", lambda *_: (self.hide(), self.on_close() if self.on_close else None))
+        hdr.pack_end(cb, False, False, 0)
+        body.pack_start(hdr, False, False, 0)
+
+        # Input + Search + Install Buttons
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.pkg_entry = Gtk.Entry()
+        self.pkg_entry.set_placeholder_text("Enter app/package name (e.g. vlc, gimp, htop, nmap, obs-studio)...")
+        self.pkg_entry.get_style_context().add_class("search-pill")
+        self.pkg_entry.connect("activate", lambda *_: self._run_apt("install"))
+        top.pack_start(self.pkg_entry, True, True, 0)
+
+        sbtn = Gtk.Button(label="🔍 Search")
+        sbtn.get_style_context().add_class("pill-btn")
+        sbtn.connect("clicked", lambda *_: self._search_apt())
+        top.pack_start(sbtn, False, False, 0)
+
+        self.inst_btn = Gtk.Button(label="⬇ Install (sudo)")
+        self.inst_btn.get_style_context().add_class("accent-btn")
+        self.inst_btn.connect("clicked", lambda *_: self._run_apt("install"))
+        top.pack_start(self.inst_btn, False, False, 0)
+
+        self.rem_btn = Gtk.Button(label="🗑 Remove")
+        self.rem_btn.get_style_context().add_class("pill-btn")
+        self.rem_btn.connect("clicked", lambda *_: self._run_apt("remove"))
+        top.pack_start(self.rem_btn, False, False, 0)
+        body.pack_start(top, False, False, 0)
+
+        # Quick Popular Apps Row
+        qcard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        qcard.get_style_context().add_class("widget-subcard")
+        ql = Gtk.Label(label="Popular Apps (Click to fill or install)", xalign=0)
+        ql.get_style_context().add_class("section-title")
+        qcard.pack_start(ql, False, False, 0)
+        qgrid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for lbl, pkg in [
+            ("🎬 VLC", "vlc"),
+            ("🎨 GIMP", "gimp"),
+            ("🎥 OBS Studio", "obs-studio"),
+            ("📊 htop", "htop"),
+            ("💾 GParted", "gparted"),
+            ("🎧 Audacity", "audacity"),
+            ("📦 Neofetch", "fastfetch"),
+        ]:
+            b = Gtk.Button(label=lbl)
+            b.get_style_context().add_class("pill-btn")
+            b.connect("clicked", lambda _, p=pkg: (self.pkg_entry.set_text(p), self.pkg_entry.grab_focus()))
+            qgrid.pack_start(b, True, True, 0)
+        qcard.pack_start(qgrid, False, False, 0)
+        body.pack_start(qcard, False, False, 0)
+
+        # Progress Bar + Status
+        self.status_lbl = Gtk.Label(label="Ready — type any package name and click Install (sudo).", xalign=0)
+        self.status_lbl.get_style_context().add_class("muted-label")
+        body.pack_start(self.status_lbl, False, False, 0)
+
+        self.pb = Gtk.ProgressBar()
+        self.pb.set_fraction(0.0)
+        body.pack_start(self.pb, False, False, 0)
+
+        # Live Output Log
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.log_view = Gtk.TextView()
+        self.log_view.set_editable(False)
+        self.log_view.set_monospace(True)
+        self.log_buf = self.log_view.get_buffer()
+        sc.add(self.log_view)
+        body.pack_start(sc, True, True, 0)
+
+    def _append_log(self, line):
+        it = self.log_buf.get_end_iter()
+        self.log_buf.insert(it, line)
+        adj = self.log_view.get_parent().get_vadjustment()
+        adj.set_value(adj.get_upper())
+        return False
+
+    def _search_apt(self):
+        q = self.pkg_entry.get_text().strip()
+        if not q:
+            return
+        self.log_buf.set_text("")
+        self.status_lbl.set_text(f"Searching apt repository for '{q}'...")
+
+        def _w():
+            out = run_cmd(f"apt-cache search --names-only {shlex.quote(q)} | head -n 25", timeout=5.0)
+            if not out:
+                out = run_cmd(f"apt-cache search {shlex.quote(q)} | head -n 20", timeout=5.0)
+            GLib.idle_add(self._append_log, out or f"No package found matching '{q}'.\n")
+            GLib.idle_add(self.status_lbl.set_text, "Search complete. Type exact package name to install.")
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _run_apt(self, action):
+        if self._installing:
+            return
+        raw = self.pkg_entry.get_text().strip()
+        # Allow alphanumeric package names only for safe command execution
+        pkgs = [p for p in raw.split() if p.replace("-", "").replace(".", "").replace("+", "").isalnum()]
+        if not pkgs:
+            self.status_lbl.set_text("Please enter a valid package name (e.g. vlc, htop).")
+            return
+
+        pkg_str = " ".join(pkgs)
+        self._installing = True
+        self.inst_btn.set_sensitive(False)
+        self.rem_btn.set_sensitive(False)
+        self.log_buf.set_text("")
+        self.status_lbl.set_text(f"Running sudo apt {action} {pkg_str}...")
+        self._pulse_id = GLib.timeout_add(90, lambda: (self.pb.pulse(), self._installing)[1])
+
+        def _w():
+            if action == "install":
+                cmd = f"apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg_str}"
+            else:
+                cmd = f"DEBIAN_FRONTEND=noninteractive apt-get remove -y {pkg_str}"
+
+            # Use passwordless sudo if available, otherwise pkexec graphical sudo prompt
+            has_nopass = subprocess.run("sudo -n true", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            full_cmd = ["sudo", "bash", "-c", cmd] if has_nopass else ["pkexec", "bash", "-c", cmd]
+
+            proc = subprocess.Popen(
+                full_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            for ln in proc.stdout:
+                GLib.idle_add(self._append_log, ln)
+            rc = proc.wait()
+
+            def _done():
+                self._installing = False
+                if self._pulse_id:
+                    GLib.source_remove(self._pulse_id)
+                    self._pulse_id = None
+                self.pb.set_fraction(1.0 if rc == 0 else 0.0)
+                self.inst_btn.set_sensitive(True)
+                self.rem_btn.set_sensitive(True)
+                if rc == 0:
+                    self.status_lbl.set_text(f"Success: {pkg_str} {action}ed!")
+                    spawn_detached(f"notify-send 'App Installer' '{pkg_str} {action}ed successfully!'")
+                else:
+                    self.status_lbl.set_text(f"Failed (exit {rc}). Check package name or sudo password.")
+                return False
+
+            GLib.idle_add(_done)
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    def present_win(self):
+        self.show_all()
+        self.present_with_time(Gdk.CURRENT_TIME)
+        GLib.idle_add(self.pkg_entry.grab_focus)

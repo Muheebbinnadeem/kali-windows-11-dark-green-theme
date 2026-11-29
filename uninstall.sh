@@ -10,6 +10,10 @@ BACKUP_DIR="$INSTALL_DIR/backup"
 
 echo "[*] Restoring original Kali Linux XFCE desktop configuration..."
 pkill -f '[w]in11_taskbar.py' >/dev/null 2>&1 || true
+pkill -f '[w]in11_shell.py --daemon' >/dev/null 2>&1 || true
+pkill -f '[w]in11_voice.py' >/dev/null 2>&1 || true
+pkill -f '[w]in11_shell.py' >/dev/null 2>&1 || true
+pkill -f '[w]in11_voice.py' >/dev/null 2>&1 || true
 
 # Remove Win11 autostart overrides so original Kali applets return cleanly
 rm -f "$HOME/.config/autostart/win11-muheeb-session.desktop" \
@@ -38,7 +42,7 @@ fi
 
 [ -f "$BACKUP_DIR/gtk-3.0/bookmarks" ] && cp -f "$BACKUP_DIR/gtk-3.0/bookmarks" "$HOME/.config/gtk-3.0/bookmarks"
 [ -f "$BACKUP_DIR/Thunar/uca.xml" ] && cp -f "$BACKUP_DIR/Thunar/uca.xml" "$HOME/.config/Thunar/uca.xml"
-rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop" "$HOME/.local/bin/winver" "$HOME/.local/bin/win11-muheeb"
+rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop" "$HOME/Desktop/Install-Apps.desktop" "$HOME/.local/bin/winver" "$HOME/.local/bin/win11-muheeb"
 
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
     if [ -f "$rc" ]; then

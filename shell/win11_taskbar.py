@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Native Windows 11 Pro Taskbar Engine — Fast Daemon-Backed Edition
-Built with GTK3 + Wnck 3.0 + Cairo + X11 Non-Focusing Dock Struts.
-
-Smoothness & Architecture:
-  - Direct Unix-socket IPC to resident win11_shell.py --daemon (<15ms flyout open!)
-  - All system status checks (Wi-Fi, Volume, Battery, Clock) run on background threads
-    so GTK UI loop stays 100% responsive with zero frame drops.
-  - Clean authentic Windows 11 typography, real Task View, Task Manager & Control Panel triggers.
+Native Windows 11 Pro Taskbar Engine — Enhanced Edition
+Features:
+  - Spacious +1 Taskbar Size (66px Height, 34px Icons, 56x54 Slots)
+  - Dynamic Pin / Unpin Apps to Taskbar (~/.config/win11-muheeb/pinned_apps.json)
+  - Windows 11 Hover Window Thumbnail Previews (shows 1, 2, or more open tabs/windows!)
+  - Voice Assistant Orb Trigger Button (English + Urdu Siri-like "Hey Laptop")
+  - Direct Unix-socket IPC to resident win11_shell.py --daemon (<1ms response)
+  - Non-blocking background status polling & NTP-adjusted clock
 """
 import datetime
 import json
@@ -27,23 +27,29 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 gi.require_version("Wnck", "3.0")
-from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk, Wnck
+from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk, Pango, Wnck
 
 try:
     import psutil
 except ImportError:
     psutil = None
 
-BAR_HEIGHT = 60
-SLOT_W = 52
-SLOT_H = 48
-ICON_PX = 30
+# +1 Notch Larger Windows 11 Taskbar Metrics
+BAR_HEIGHT = 66
+SLOT_W = 56
+SLOT_H = 54
+ICON_PX = 34
 
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", f"/tmp/win11-{os.getuid()}")
-SOCK_PATH = os.path.join(RUNTIME_DIR, "win11_shell.sock")
-SETTINGS_PATH = os.path.expanduser("~/.config/win11-muheeb/settings.json")
+SHELL_SOCK = os.path.join(RUNTIME_DIR, "win11_shell.sock")
+VOICE_SOCK = os.path.join(RUNTIME_DIR, "win11_voice.sock")
+CONFIG_DIR = os.path.expanduser("~/.config/win11-muheeb")
+SETTINGS_PATH = os.path.join(CONFIG_DIR, "settings.json")
+PINNED_PATH = os.path.join(CONFIG_DIR, "pinned_apps.json")
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHELL_PY = os.path.join(REPO_ROOT, "shell", "win11_shell.py")
+VOICE_PY = os.path.join(REPO_ROOT, "shell", "win11_voice.py")
 ICONS_DIR = os.path.join(REPO_ROOT, "assets", "icons")
 
 TASKBAR_CSS = b"""
@@ -51,8 +57,37 @@ TASKBAR_CSS = b"""
     font-family: "Inter", "Segoe UI", sans-serif;
     outline: none;
 }
-window.win11-dock {
+window.win11-dock, window.win11-preview-popup {
     background-color: transparent;
+}
+.preview-card-bg {
+    background-color: rgba(13, 23, 18, 0.97);
+    border: 1px solid rgba(52, 211, 153, 0.32);
+    border-radius: 12px;
+    color: #ECFDF5;
+}
+.preview-tile {
+    background-color: rgba(24, 39, 32, 0.92);
+    border: 1px solid rgba(52, 211, 153, 0.18);
+    border-radius: 8px;
+    padding: 8px;
+    color: #ECFDF5;
+}
+.preview-tile:hover {
+    background-color: rgba(16, 185, 129, 0.22);
+    border-color: #34D399;
+}
+.preview-close {
+    background-color: rgba(40, 60, 50, 0.85);
+    border: none;
+    border-radius: 5px;
+    padding: 2px 7px;
+    color: #ECFDF5;
+    font-size: 9pt;
+}
+.preview-close:hover {
+    background-color: #DC2626;
+    color: #FFFFFF;
 }
 menu {
     background-color: #14221C;
@@ -72,6 +107,53 @@ menuitem:hover {
 }
 """
 
+DEFAULT_PINNED = [
+    {
+        "id": "explorer",
+        "title": "File Explorer",
+        "match": ["thunar", "org.xfce.thunar", "nautilus"],
+        "icons": [os.path.join(ICONS_DIR, "win11-explorer.svg"), "system-file-manager"],
+        "cmd": "thunar",
+    },
+    {
+        "id": "terminal",
+        "title": "Terminal",
+        "match": ["qterminal", "xfce4-terminal", "kitty", "alacritty", "gnome-terminal"],
+        "icons": [os.path.join(ICONS_DIR, "win11-terminal.svg"), "utilities-terminal"],
+        "cmd": "qterminal || xfce4-terminal || x-terminal-emulator",
+    },
+    {
+        "id": "browser",
+        "title": "Brave Browser",
+        "match": ["brave-browser", "brave", "firefox", "firefox-esr", "chromium"],
+        "icons": ["brave-browser", "firefox-esr", "web-browser"],
+        "cmd": "brave-browser || firefox || x-www-browser",
+    },
+    {
+        "id": "vscode",
+        "title": "Visual Studio Code",
+        "match": ["com.microsoft.vscode", "code", "vscodium", "antigravity"],
+        "icons": [os.path.join(ICONS_DIR, "win11-vscode.svg"), "com.visualstudio.code"],
+        "cmd": "code",
+    },
+    {
+        "id": "store",
+        "title": "App Installer",
+        "match": ["app installer"],
+        "icons": [os.path.join(ICONS_DIR, "win11-store.svg"), "system-software-install"],
+        "cmd": None,
+        "shell_mode": "installapp",
+    },
+    {
+        "id": "settings",
+        "title": "Settings",
+        "match": ["settings & control panel"],
+        "icons": [os.path.join(ICONS_DIR, "win11-settings.svg"), "preferences-system"],
+        "cmd": None,
+        "shell_mode": "settings",
+    },
+]
+
 
 def spawn(cmd):
     try:
@@ -87,17 +169,29 @@ def spawn(cmd):
 
 
 def trigger_shell(mode):
-    """Send mode to resident Win11 Shell Daemon in <1ms; auto-start daemon fallback."""
-    if os.path.exists(SOCK_PATH):
+    if os.path.exists(SHELL_SOCK):
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.settimeout(0.4)
-                s.connect(SOCK_PATH)
+                s.connect(SHELL_SOCK)
                 s.sendall(mode.encode("utf-8"))
             return
         except Exception:
             pass
     spawn(f"python3 '{SHELL_PY}' {mode}")
+
+
+def trigger_voice():
+    if os.path.exists(VOICE_SOCK):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.4)
+                s.connect(VOICE_SOCK)
+                s.sendall(b"toggle")
+            return
+        except Exception:
+            pass
+    spawn(f"python3 '{VOICE_PY}' listen")
 
 
 def run_short(cmd):
@@ -124,6 +218,24 @@ def load_settings():
     except Exception:
         pass
     return defaults
+
+
+def load_pinned_apps():
+    try:
+        if os.path.isfile(PINNED_PATH):
+            data = json.load(open(PINNED_PATH, "r", encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    save_pinned_apps(DEFAULT_PINNED)
+    return list(DEFAULT_PINNED)
+
+
+def save_pinned_apps(pinned_list):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(PINNED_PATH, "w", encoding="utf-8") as f:
+        json.dump(pinned_list, f, indent=2)
 
 
 def get_display_now():
@@ -170,6 +282,190 @@ def load_scaled_pixbuf(candidates, size=ICON_PX):
         return theme.load_icon("application-x-executable", size, Gtk.IconLookupFlags.FORCE_SIZE)
     except Exception:
         return None
+
+
+# ==============================================================================
+#  WINDOWS 11 TASKBAR HOVER WINDOW THUMBNAIL PREVIEW POPUP
+# ==============================================================================
+class TaskbarPreviewPopup(Gtk.Window):
+    """Floating Windows 11 thumbnail strip shown on mouse hover over any open app."""
+
+    def __init__(self, wnck_screen):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.wnck_screen = wnck_screen
+        self.get_style_context().add_class("win11-preview-popup")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
+        self.set_focus_on_map(False)
+        self.set_keep_above(True)
+        self.set_app_paintable(True)
+
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
+
+        self.thumb_cache = {}
+        self.pointer_inside = False
+        self._hide_timer = None
+        self.current_slot = None
+
+        self.connect("draw", self._transparent_bg)
+        self.connect("enter-notify-event", self._on_enter)
+        self.connect("leave-notify-event", self._on_leave)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+
+        self.preview_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.preview_box.get_style_context().add_class("preview-card-bg")
+        self.preview_box.set_margin_top(0)
+        self.add(self.preview_box)
+
+    def _transparent_bg(self, _, ctx):
+        ctx.set_source_rgba(0, 0, 0, 0)
+        ctx.set_operator(cairo.OPERATOR_SOURCE)
+        ctx.paint()
+        ctx.set_operator(cairo.OPERATOR_OVER)
+        return False
+
+    def _on_enter(self, *_):
+        self.pointer_inside = True
+        if self._hide_timer:
+            GLib.source_remove(self._hide_timer)
+            self._hide_timer = None
+        return False
+
+    def _on_leave(self, _, event):
+        # Ignore internal crossing into child widgets inside the popup
+        if event.detail == Gdk.NotifyType.INFERIOR:
+            return False
+        self.pointer_inside = False
+        self.schedule_hide()
+        return False
+
+    def schedule_hide(self):
+        if self._hide_timer:
+            GLib.source_remove(self._hide_timer)
+        self._hide_timer = GLib.timeout_add(240, self._maybe_hide)
+
+    def _maybe_hide(self):
+        self._hide_timer = None
+        if not self.pointer_inside and (not self.current_slot or not self.current_slot.hovered):
+            self.hide()
+            self.current_slot = None
+        return False
+
+    def _capture_thumb(self, wnck_win, tw=224, th=132):
+        xid = wnck_win.get_xid()
+        if not wnck_win.is_minimized():
+            try:
+                disp = Gdk.Display.get_default()
+                gwin = GdkX11.X11Window.foreign_new_for_display(disp, xid)
+                if gwin:
+                    ww = gwin.get_width()
+                    wh = gwin.get_height()
+                    if ww > 20 and wh > 20:
+                        pb = Gdk.pixbuf_get_from_window(gwin, 0, 0, ww, wh)
+                        if pb:
+                            scaled = pb.scale_simple(tw, th, GdkPixbuf.InterpType.BILINEAR)
+                            self.thumb_cache[xid] = scaled
+                            return scaled
+            except Exception:
+                pass
+        return self.thumb_cache.get(xid)
+
+    def show_for_slot(self, slot, windows):
+        if self._hide_timer:
+            GLib.source_remove(self._hide_timer)
+            self._hide_timer = None
+        if not windows:
+            self.hide()
+            return
+
+        self.current_slot = slot
+        for ch in self.preview_box.get_children():
+            self.preview_box.remove(ch)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        inner.set_margin_top(10)
+        inner.set_margin_bottom(10)
+        inner.set_margin_start(10)
+        inner.set_margin_end(10)
+        self.preview_box.pack_start(inner, True, True, 0)
+
+        for w in windows[:5]:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            card.get_style_context().add_class("preview-tile")
+            card.set_size_request(240, 174)
+
+            # Top row: App Icon + Title + Close X
+            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            ic_pb = w.get_mini_icon() or w.get_icon()
+            if ic_pb:
+                top.pack_start(
+                    Gtk.Image.new_from_pixbuf(ic_pb.scale_simple(18, 18, GdkPixbuf.InterpType.BILINEAR)),
+                    False, False, 0,
+                )
+            t_lbl = Gtk.Label(label=w.get_name() or "Window", xalign=0)
+            t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            t_lbl.set_max_width_chars(21)
+            top.pack_start(t_lbl, True, True, 0)
+
+            xbtn = Gtk.Button(label="✕")
+            xbtn.get_style_context().add_class("preview-close")
+            xbtn.connect("clicked", lambda _, win=w: (win.close(Gdk.CURRENT_TIME), self.hide()))
+            top.pack_end(xbtn, False, False, 0)
+            card.pack_start(top, False, False, 0)
+
+            # Live Window Thumbnail (clickable to activate!)
+            thumb_pb = self._capture_thumb(w)
+            tbtn = Gtk.Button()
+            tbtn.set_relief(Gtk.ReliefStyle.NONE)
+            if thumb_pb:
+                tbtn.add(Gtk.Image.new_from_pixbuf(thumb_pb))
+            else:
+                big_ic = w.get_icon()
+                vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                vb.set_valign(Gtk.Align.CENTER)
+                vb.set_size_request(224, 132)
+                if big_ic:
+                    vb.pack_start(
+                        Gtk.Image.new_from_pixbuf(big_ic.scale_simple(52, 52, GdkPixbuf.InterpType.BILINEAR)),
+                        False, False, 0,
+                    )
+                vb.pack_start(Gtk.Label(label="Minimized — Click to restore"), False, False, 0)
+                tbtn.add(vb)
+            tbtn.connect("clicked", lambda _, win=w: self._focus_win(win))
+            card.pack_start(tbtn, True, True, 0)
+            inner.pack_start(card, False, False, 0)
+
+        self.show_all()
+        # Center popup directly above the hovered taskbar slot, clamped inside screen
+        slot_win = slot.get_window()
+        if slot_win:
+            _, sx, sy = slot_win.get_origin()
+            alloc = slot.get_allocation()
+            disp = Gdk.Display.get_default()
+            mon = disp.get_primary_monitor() or disp.get_monitor(0)
+            mg = mon.get_geometry()
+
+            pw, ph = self.get_size()
+            px = sx + alloc.x + (alloc.width - pw) // 2
+            px = max(mg.x + 8, min(px, mg.x + mg.width - pw - 8))
+            py = mg.y + mg.height - BAR_HEIGHT - ph - 10
+            self.move(px, py)
+
+    def _focus_win(self, win):
+        ts = Gdk.CURRENT_TIME
+        ws = win.get_workspace()
+        if ws and ws != self.wnck_screen.get_active_workspace():
+            ws.activate(ts)
+        if win.is_minimized():
+            win.unminimize(ts)
+        win.activate(ts)
+        self.hide()
 
 
 class HoverCanvas(Gtk.DrawingArea):
@@ -261,7 +557,7 @@ class HoverCanvas(Gtk.DrawingArea):
 
 
 class AppDockSlot(HoverCanvas):
-    def __init__(self, wnck_screen, title, pixbuf, launch_cmd=None, shell_mode=None, windows=None):
+    def __init__(self, taskbar, title, pixbuf, app_id="", is_pinned=False, launch_cmd=None, shell_mode=None, windows=None):
         super().__init__(
             SLOT_W,
             SLOT_H,
@@ -269,22 +565,49 @@ class AppDockSlot(HoverCanvas):
             on_click=self._handle_left,
             on_right_click=self._handle_right,
         )
-        self.wnck_screen = wnck_screen
+        self.taskbar = taskbar
+        self.wnck_screen = taskbar.wnck
         self.title = title
         self.pixbuf = pixbuf
+        self.app_id = app_id
+        self.is_pinned = is_pinned
         self.launch_cmd = launch_cmd
         self.shell_mode = shell_mode
         self.windows = windows or []
         self.is_focused = False
+        self._hover_timer = None
+
+    def _on_enter(self, *_):
+        super()._on_enter()
+        if self.windows:
+            if self._hover_timer:
+                GLib.source_remove(self._hover_timer)
+            self._hover_timer = GLib.timeout_add(160, self._trigger_preview)
+        return False
+
+    def _on_leave(self, *_):
+        super()._on_leave()
+        if self._hover_timer:
+            GLib.source_remove(self._hover_timer)
+            self._hover_timer = None
+        if self.taskbar.preview_popup.current_slot is self:
+            self.taskbar.preview_popup.schedule_hide()
+        return False
+
+    def _trigger_preview(self):
+        self._hover_timer = None
+        if self.hovered and self.windows:
+            self.taskbar.preview_popup.show_for_slot(self, self.windows)
+        return False
 
     def update_state(self, windows, active_win, fallback_pixbuf=None):
         self.windows = windows
         self.is_focused = any(w == active_win for w in windows) if active_win else False
         if not self.pixbuf and fallback_pixbuf:
             self.pixbuf = fallback_pixbuf
+        # Suppress static tooltip when live thumbnail preview handles hover
         if windows:
-            names = [w.get_name() for w in windows if w.get_name()]
-            self.set_tooltip_text(names[0] if len(names) == 1 else f"{self.title} ({len(windows)} windows)")
+            self.set_tooltip_text(None)
         else:
             self.set_tooltip_text(self.title)
         self.queue_draw()
@@ -298,6 +621,7 @@ class AppDockSlot(HoverCanvas):
         w.activate(ts)
 
     def _handle_left(self, event):
+        self.taskbar.preview_popup.hide()
         ts = event.time or Gdk.CURRENT_TIME
         if not self.windows:
             if self.shell_mode:
@@ -314,6 +638,7 @@ class AppDockSlot(HoverCanvas):
             else:
                 self._activate_win(w, ts)
         else:
+            # Show multi-window preview strip on click too if cycling isn't enough, or cycle smoothly
             idx = -1
             for i, w in enumerate(self.windows):
                 if w == active_now and not w.is_minimized():
@@ -326,6 +651,7 @@ class AppDockSlot(HoverCanvas):
                 self._activate_win(nxt, ts)
 
     def _handle_right(self, event):
+        self.taskbar.preview_popup.hide()
         menu = Gtk.Menu()
         for w in self.windows:
             title = (w.get_name() or self.title)[:44]
@@ -333,7 +659,7 @@ class AppDockSlot(HoverCanvas):
             mi.connect("activate", lambda _, win=w: self._activate_win(win, Gdk.CURRENT_TIME))
             menu.append(mi)
 
-        if self.windows and (self.launch_cmd or self.shell_mode):
+        if self.windows:
             menu.append(Gtk.SeparatorMenuItem())
 
         if self.shell_mode:
@@ -344,14 +670,43 @@ class AppDockSlot(HoverCanvas):
             ni = Gtk.MenuItem(label=f"New {self.title} window")
             ni.connect("activate", lambda *_: spawn(self.launch_cmd))
             menu.append(ni)
+        elif self.windows:
+            # Find executable from running window PID so user can launch another instance or pin!
+            exec_cmd = self._infer_exec(self.windows[0])
+            if exec_cmd:
+                ni = Gtk.MenuItem(label=f"Open {self.title}")
+                ni.connect("activate", lambda _, c=exec_cmd: spawn(c))
+                menu.append(ni)
+
+        # Pin / Unpin to Taskbar!
+        if self.is_pinned:
+            pi = Gtk.MenuItem(label="📌  Unpin from taskbar")
+            pi.connect("activate", lambda *_: self.taskbar.unpin_app(self.app_id))
+            menu.append(pi)
+        elif self.windows:
+            pi = Gtk.MenuItem(label="📌  Pin to taskbar")
+            pi.connect("activate", lambda *_: self.taskbar.pin_window_app(self.windows[0], self.title))
+            menu.append(pi)
 
         if self.windows:
-            ci = Gtk.MenuItem(label="Close window" if len(self.windows) == 1 else f"Close all ({len(self.windows)})")
+            ci = Gtk.MenuItem(label="✕  Close window" if len(self.windows) == 1 else f"✕  Close all ({len(self.windows)})")
             ci.connect("activate", lambda *_: [win.close(Gdk.CURRENT_TIME) for win in list(self.windows)])
             menu.append(ci)
 
         menu.show_all()
         menu.popup_at_pointer(event)
+
+    def _infer_exec(self, win):
+        try:
+            pid = win.get_pid()
+            if pid > 0:
+                cmd = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\x00")[0].decode("utf-8", errors="ignore")
+                if cmd:
+                    return cmd
+        except Exception:
+            pass
+        cg = (win.get_class_group_name() or "").lower()
+        return cg if cg else None
 
     def on_draw(self, ctx, w, h):
         if len(self.windows) > 1 and (self.is_focused or self.hovered):
@@ -369,21 +724,21 @@ class AppDockSlot(HoverCanvas):
             ctx.paint()
 
         if self.is_focused:
-            pw, ph = 20.0, 3.8
-            rounded_rect(ctx, (w - pw) / 2.0, h - ph - 1.5, pw, ph, 1.9)
+            pw, ph = 22.0, 4.0
+            rounded_rect(ctx, (w - pw) / 2.0, h - ph - 1.5, pw, ph, 2.0)
             ctx.set_source_rgba(0.20, 0.83, 0.60, 1.0)
             ctx.fill()
         elif self.windows:
-            pw, ph = 8.0, 3.8
-            rounded_rect(ctx, (w - pw) / 2.0, h - ph - 1.5, pw, ph, 1.9)
-            ctx.set_source_rgba(0.74, 0.84, 0.79, 0.82)
+            pw, ph = 9.0, 4.0
+            rounded_rect(ctx, (w - pw) / 2.0, h - ph - 1.5, pw, ph, 2.0)
+            ctx.set_source_rgba(0.74, 0.84, 0.79, 0.85)
             ctx.fill()
 
 
 class WidgetsButton(HoverCanvas):
     def __init__(self):
         super().__init__(
-            160,
+            168,
             SLOT_H,
             tooltip="Widgets (Win+W)",
             on_click=lambda *_: trigger_shell("widgets"),
@@ -393,26 +748,26 @@ class WidgetsButton(HoverCanvas):
         self.draw_hover_bg(ctx, w, h, radius=6.0)
         cy = h / 2.0
 
-        ctx.arc(20, cy - 3.8, 7.0, 0, 2 * math.pi)
+        ctx.arc(21, cy - 4.0, 7.6, 0, 2 * math.pi)
         ctx.set_source_rgba(0.99, 0.80, 0.20, 0.98)
         ctx.fill()
 
-        rounded_rect(ctx, 15.0, cy - 1.2, 22.0, 11.2, 5.6)
+        rounded_rect(ctx, 16.0, cy - 1.2, 23.0, 11.8, 5.9)
         ctx.set_source_rgba(0.93, 0.98, 0.95, 0.98)
         ctx.fill()
-        ctx.arc(23.0, cy - 1.2, 6.0, 0, 2 * math.pi)
+        ctx.arc(24.0, cy - 1.2, 6.4, 0, 2 * math.pi)
         ctx.fill()
 
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        ctx.set_font_size(14.0)
+        ctx.set_font_size(14.8)
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.97)
-        ctx.move_to(46, cy - 2.0)
+        ctx.move_to(48, cy - 2.2)
         ctx.show_text("24°C")
 
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(12.2)
+        ctx.set_font_size(13.0)
         ctx.set_source_rgba(0.78, 0.90, 0.84, 0.92)
-        ctx.move_to(46, cy + 14.0)
+        ctx.move_to(48, cy + 15.0)
         ctx.show_text("Mostly clear")
 
 
@@ -432,9 +787,9 @@ class SearchPillWidget(HoverCanvas):
     def _calc_width(self):
         st = self.cfg.get("search_style", "box")
         if st == "box":
-            return 232
+            return 248
         if st == "compact":
-            return 126
+            return 134
         if st == "icon":
             return SLOT_W
         return 0
@@ -467,16 +822,16 @@ class SearchPillWidget(HoverCanvas):
         if style == "icon":
             self.draw_hover_bg(ctx, w, h, radius=6.0)
             ctx.set_source_rgba(0.94, 0.99, 0.96, 0.95)
-            ctx.set_line_width(2.0)
-            ctx.arc(w / 2.0 - 2.0, cy - 2.0, 7.8, 0, 2 * math.pi)
+            ctx.set_line_width(2.1)
+            ctx.arc(w / 2.0 - 2.0, cy - 2.0, 8.2, 0, 2 * math.pi)
             ctx.stroke()
             ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-            ctx.move_to(w / 2.0 + 3.8, cy + 3.8)
-            ctx.line_to(w / 2.0 + 9.5, cy + 9.5)
+            ctx.move_to(w / 2.0 + 4.0, cy + 4.0)
+            ctx.line_to(w / 2.0 + 10.0, cy + 10.0)
             ctx.stroke()
             return
 
-        bh = 39.0
+        bh = 42.0
         by = (h - bh) / 2.0
         rounded_rect(ctx, 2.0, by, w - 4.0, bh, bh / 2.0)
         if self.hovered:
@@ -493,30 +848,30 @@ class SearchPillWidget(HoverCanvas):
         ctx.stroke()
 
         ctx.set_source_rgba(0.92, 0.98, 0.95, 0.94)
-        ctx.set_line_width(1.9)
-        ctx.arc(22.0, cy - 1.2, 6.2, 0, 2 * math.pi)
+        ctx.set_line_width(2.0)
+        ctx.arc(23.0, cy - 1.2, 6.6, 0, 2 * math.pi)
         ctx.stroke()
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        ctx.move_to(26.6, cy + 3.4)
-        ctx.line_to(31.4, cy + 8.2)
+        ctx.move_to(27.8, cy + 3.6)
+        ctx.line_to(32.8, cy + 8.6)
         ctx.stroke()
 
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(14.8)
+        ctx.set_font_size(15.5)
         ascent, descent, _, _, _ = ctx.font_extents()
         ctx.set_source_rgba(0.80, 0.88, 0.84, 0.94)
-        ctx.move_to(42.0, (h - ascent - descent) / 2.0 + ascent)
+        ctx.move_to(44.0, (h - ascent - descent) / 2.0 + ascent)
         ctx.show_text(label[:15])
 
         if style == "box" and self.cfg.get("search_gleam", True):
-            gx = w - 23.0
-            ctx.arc(gx, cy, 9.5, 0, 2 * math.pi)
+            gx = w - 24.0
+            ctx.arc(gx, cy, 10.0, 0, 2 * math.pi)
             ctx.set_source_rgba(0.06, 0.73, 0.51, 0.28)
             ctx.fill()
-            ctx.arc(gx - 2.0, cy - 1.3, 3.3, 0, 2 * math.pi)
+            ctx.arc(gx - 2.0, cy - 1.4, 3.5, 0, 2 * math.pi)
             ctx.set_source_rgba(0.20, 0.83, 0.60, 0.96)
             ctx.fill()
-            ctx.arc(gx + 2.8, cy + 2.0, 2.2, 0, 2 * math.pi)
+            ctx.arc(gx + 3.0, cy + 2.2, 2.3, 0, 2 * math.pi)
             ctx.set_source_rgba(0.75, 0.98, 0.88, 0.94)
             ctx.fill()
 
@@ -524,7 +879,7 @@ class SearchPillWidget(HoverCanvas):
 class ChevronTrayButton(HoverCanvas):
     def __init__(self):
         super().__init__(
-            34,
+            36,
             SLOT_H,
             tooltip="Show hidden icons",
             on_click=self._open_menu,
@@ -533,6 +888,8 @@ class ChevronTrayButton(HoverCanvas):
     def _open_menu(self, event):
         menu = Gtk.Menu()
         for lbl, mode in [
+            ("🎙️  Voice Assistant ('Hey Laptop' / Win+C)", "__voice__"),
+            ("⬇  Install Apps (sudo store)", "installapp"),
             ("📶  Wi-Fi & Bluetooth (Win+A)", "control"),
             ("🎛️  Control Panel", "controlpanel"),
             ("📊  Task Manager (Ctrl+Shift+Esc)", "taskmgr"),
@@ -543,7 +900,10 @@ class ChevronTrayButton(HoverCanvas):
             ("ℹ️  About Windows (winver)", "winver"),
         ]:
             mi = Gtk.MenuItem(label=lbl)
-            mi.connect("activate", lambda _, m=mode: trigger_shell(m))
+            if mode == "__voice__":
+                mi.connect("activate", lambda *_: trigger_voice())
+            else:
+                mi.connect("activate", lambda _, m=mode: trigger_shell(m))
             menu.append(mi)
         menu.show_all()
         menu.popup_at_pointer(event)
@@ -552,30 +912,30 @@ class ChevronTrayButton(HoverCanvas):
         self.draw_hover_bg(ctx, w, h, radius=6.0)
         cx, cy = w / 2.0, h / 2.0
         ctx.set_source_rgba(0.93, 0.98, 0.95, 0.92)
-        ctx.set_line_width(1.9)
+        ctx.set_line_width(2.0)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-        ctx.move_to(cx - 5.6, cy + 2.6)
-        ctx.line_to(cx, cy - 3.0)
-        ctx.line_to(cx + 5.6, cy + 2.6)
+        ctx.move_to(cx - 6.0, cy + 2.8)
+        ctx.line_to(cx, cy - 3.2)
+        ctx.line_to(cx + 6.0, cy + 2.8)
         ctx.stroke()
 
 
 class LangTrayButton(HoverCanvas):
     def __init__(self):
         super().__init__(
-            48,
+            52,
             SLOT_H,
-            tooltip="English (United States)\nTime & Language Settings",
+            tooltip="English / Urdu • Time & Language",
             on_click=lambda *_: trigger_shell("time"),
         )
 
     def on_draw(self, ctx, w, h):
         self.draw_hover_bg(ctx, w, h, radius=6.0)
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(13.2)
+        ctx.set_font_size(14.0)
         ctx.set_source_rgba(0.94, 0.98, 0.96, 0.95)
-        for txt, dy in (("ENG", -2.5), ("US", 13.5)):
+        for txt, dy in (("ENG", -2.8), ("US", 14.5)):
             ext = ctx.text_extents(txt)
             ctx.move_to((w - ext.width) / 2.0, h / 2.0 + dy)
             ctx.show_text(txt)
@@ -584,7 +944,7 @@ class LangTrayButton(HoverCanvas):
 class QuickSettingsPill(HoverCanvas):
     def __init__(self):
         super().__init__(
-            110,
+            118,
             SLOT_H,
             tooltip="Quick Settings (Win+A)",
             on_click=lambda *_: trigger_shell("control"),
@@ -648,68 +1008,68 @@ class QuickSettingsPill(HoverCanvas):
 
         ctx.save()
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96 if self.wifi_on else 0.42)
-        ctx.set_line_width(1.9)
+        ctx.set_line_width(2.0)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        by = cy + 6.4
-        for r in (4.4, 8.2, 12.0):
+        by = cy + 6.8
+        for r in (4.6, 8.6, 12.6):
             ctx.new_sub_path()
-            ctx.arc(20.0, by, r, -math.pi * 0.76, -math.pi * 0.24)
+            ctx.arc(21.0, by, r, -math.pi * 0.76, -math.pi * 0.24)
             ctx.stroke()
-        ctx.arc(20.0, by + 0.3, 1.7, 0, 2 * math.pi)
+        ctx.arc(21.0, by + 0.3, 1.8, 0, 2 * math.pi)
         ctx.fill()
         ctx.restore()
 
         ctx.save()
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96)
-        ctx.set_line_width(1.8)
+        ctx.set_line_width(1.9)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        sx = 45.0
-        ctx.move_to(sx, cy - 2.8)
-        ctx.line_to(sx + 3.4, cy - 2.8)
-        ctx.line_to(sx + 7.8, cy - 6.8)
-        ctx.line_to(sx + 7.8, cy + 6.8)
-        ctx.line_to(sx + 3.4, cy + 2.8)
-        ctx.line_to(sx, cy + 2.8)
+        sx = 48.0
+        ctx.move_to(sx, cy - 3.0)
+        ctx.line_to(sx + 3.6, cy - 3.0)
+        ctx.line_to(sx + 8.2, cy - 7.2)
+        ctx.line_to(sx + 8.2, cy + 7.2)
+        ctx.line_to(sx + 3.6, cy + 3.0)
+        ctx.line_to(sx, cy + 3.0)
         ctx.close_path()
         ctx.stroke()
         if self.muted or self.vol == 0:
-            ctx.move_to(sx + 10.2, cy - 3.0)
-            ctx.line_to(sx + 15.0, cy + 3.0)
-            ctx.move_to(sx + 15.0, cy - 3.0)
-            ctx.line_to(sx + 10.2, cy + 3.0)
+            ctx.move_to(sx + 10.8, cy - 3.2)
+            ctx.line_to(sx + 15.8, cy + 3.2)
+            ctx.move_to(sx + 15.8, cy - 3.2)
+            ctx.line_to(sx + 10.8, cy + 3.2)
             ctx.stroke()
         else:
             ctx.new_sub_path()
-            ctx.arc(sx + 8.0, cy, 4.2, -0.68, 0.68)
+            ctx.arc(sx + 8.5, cy, 4.4, -0.68, 0.68)
             ctx.stroke()
             if self.vol > 35:
                 ctx.new_sub_path()
-                ctx.arc(sx + 8.0, cy, 7.4, -0.72, 0.72)
+                ctx.arc(sx + 8.5, cy, 7.8, -0.72, 0.72)
                 ctx.stroke()
         ctx.restore()
 
         ctx.save()
-        bw, bh = 22.0, 12.0
-        bx = 75.0
+        bw, bh = 23.0, 12.5
+        bx = 80.0
         btop = cy - bh / 2.0
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.94)
-        ctx.set_line_width(1.65)
-        rounded_rect(ctx, bx, btop, bw, bh, 2.7)
+        ctx.set_line_width(1.75)
+        rounded_rect(ctx, bx, btop, bw, bh, 2.8)
         ctx.stroke()
 
-        ctx.move_to(bx + bw + 2.0, cy - 2.6)
-        ctx.line_to(bx + bw + 2.0, cy + 2.6)
-        ctx.set_line_width(2.0)
+        ctx.move_to(bx + bw + 2.1, cy - 2.8)
+        ctx.line_to(bx + bw + 2.1, cy + 2.8)
+        ctx.set_line_width(2.1)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.stroke()
 
-        fw = max(2.4, (bw - 4.8) * max(0.08, min(1.0, self.pct / 100.0)))
+        fw = max(2.5, (bw - 5.0) * max(0.08, min(1.0, self.pct / 100.0)))
         if self.plugged:
             ctx.set_source_rgba(0.20, 0.83, 0.60, 0.98)
         else:
             ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96)
-        rounded_rect(ctx, bx + 2.4, btop + 2.4, fw, bh - 4.8, 1.2)
+        rounded_rect(ctx, bx + 2.5, btop + 2.5, fw, bh - 5.0, 1.3)
         ctx.fill()
         ctx.restore()
 
@@ -717,7 +1077,7 @@ class QuickSettingsPill(HoverCanvas):
 class ClockBellPill(HoverCanvas):
     def __init__(self):
         super().__init__(
-            132,
+            142,
             SLOT_H,
             tooltip="Notifications & Calendar (Win+N)",
             on_click=lambda *_: trigger_shell("notifications"),
@@ -746,37 +1106,37 @@ class ClockBellPill(HoverCanvas):
         t_str = now.strftime("%I:%M %p").lstrip("0")
         d_str = now.strftime("%m/%d/%Y")
 
-        right_x = w - 30.0
+        right_x = w - 32.0
         cy = h / 2.0
 
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(14.0)
+        ctx.set_font_size(14.8)
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.97)
         ext1 = ctx.text_extents(t_str)
-        ctx.move_to(right_x - ext1.width, cy - 2.5)
+        ctx.move_to(right_x - ext1.width, cy - 2.6)
         ctx.show_text(t_str)
 
-        ctx.set_font_size(13.2)
+        ctx.set_font_size(13.8)
         ctx.set_source_rgba(0.82, 0.90, 0.86, 0.92)
         ext2 = ctx.text_extents(d_str)
-        ctx.move_to(right_x - ext2.width, cy + 14.0)
+        ctx.move_to(right_x - ext2.width, cy + 15.0)
         ctx.show_text(d_str)
 
-        bx = w - 14.0
+        bx = w - 15.0
         ctx.set_source_rgba(0.94, 0.98, 0.96, 0.94 if not self.dnd else 0.45)
-        ctx.set_line_width(1.7)
+        ctx.set_line_width(1.8)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         ctx.new_sub_path()
-        ctx.arc(bx, cy - 1.6, 5.2, math.pi, 2 * math.pi)
-        ctx.line_to(bx + 5.2, cy + 2.8)
-        ctx.line_to(bx + 6.9, cy + 4.7)
-        ctx.line_to(bx - 6.9, cy + 4.7)
-        ctx.line_to(bx - 5.2, cy + 2.8)
+        ctx.arc(bx, cy - 1.7, 5.5, math.pi, 2 * math.pi)
+        ctx.line_to(bx + 5.5, cy + 3.0)
+        ctx.line_to(bx + 7.2, cy + 5.0)
+        ctx.line_to(bx - 7.2, cy + 5.0)
+        ctx.line_to(bx - 5.5, cy + 3.0)
         ctx.close_path()
         ctx.stroke()
         ctx.new_sub_path()
-        ctx.arc(bx, cy + 5.5, 1.9, 0, math.pi)
+        ctx.arc(bx, cy + 5.8, 2.0, 0, math.pi)
         ctx.stroke()
 
 
@@ -784,7 +1144,7 @@ class ShowDesktopSliver(HoverCanvas):
     def __init__(self, wnck_screen):
         self.wnck_screen = wnck_screen
         super().__init__(
-            9,
+            10,
             BAR_HEIGHT,
             tooltip="Show desktop (Win+D)",
             on_click=self._toggle_desktop,
@@ -797,8 +1157,8 @@ class ShowDesktopSliver(HoverCanvas):
     def on_draw(self, ctx, w, h):
         ctx.set_source_rgba(1.0, 1.0, 1.0, 0.24 if self.hovered else 0.14)
         ctx.set_line_width(1.0)
-        ctx.move_to(1.5, 12)
-        ctx.line_to(1.5, h - 12)
+        ctx.move_to(1.5, 13)
+        ctx.line_to(1.5, h - 13)
         ctx.stroke()
         if self.hovered:
             ctx.set_source_rgba(1.0, 1.0, 1.0, 0.10)
@@ -829,6 +1189,8 @@ class Win11Taskbar(Gtk.Window):
 
         self.wnck = Wnck.Screen.get_default()
         self.wnck.force_update()
+        self.preview_popup = TaskbarPreviewPopup(self.wnck)
+        self._pinned_mtime = 0
 
         self.connect("draw", self._on_draw_bg)
         self.connect("realize", self._on_realize)
@@ -844,7 +1206,7 @@ class Win11Taskbar(Gtk.Window):
         left_box.pack_start(WidgetsButton(), False, False, 0)
         root_box.pack_start(left_box, False, False, 0)
 
-        # 2. DEAD-CENTER: Start + Search + Task View + Merged Pinned/Running Apps
+        # 2. DEAD-CENTER: Start + Search + Voice + Task View + Dynamic Pinned Apps + Running Apps
         self.center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.center_box.set_valign(Gtk.Align.CENTER)
         root_box.set_center_widget(self.center_box)
@@ -871,6 +1233,25 @@ class Win11Taskbar(Gtk.Window):
         self.search_widget = SearchPillWidget()
         self.center_box.pack_start(self.search_widget, False, False, 0)
 
+        # Voice Assistant Orb Button ("Hey Laptop" / Win+C)
+        vo_pb = load_scaled_pixbuf([os.path.join(ICONS_DIR, "win11-voice.svg")], ICON_PX)
+        self.voice_btn = HoverCanvas(
+            SLOT_W,
+            SLOT_H,
+            tooltip='Voice Assistant (Say "Hey Laptop" or Win+C)\nSupports English & Urdu',
+            on_click=lambda *_: trigger_voice(),
+        )
+        self.voice_btn.on_draw = lambda ctx, w, h: (
+            self.voice_btn.draw_hover_bg(ctx, w, h, radius=6.0),
+            Gdk.cairo_set_source_pixbuf(
+                ctx, vo_pb,
+                (w - ICON_PX) / 2.0,
+                (h - ICON_PX) / 2.0 + (1.5 if self.voice_btn.pressed else 0.0),
+            ) if vo_pb else None,
+            ctx.paint() if vo_pb else None,
+        )
+        self.center_box.pack_start(self.voice_btn, False, False, 0)
+
         tv_pb = load_scaled_pixbuf([os.path.join(ICONS_DIR, "win11-taskview.svg")], ICON_PX)
         tv_btn = HoverCanvas(
             SLOT_W,
@@ -889,61 +1270,16 @@ class Win11Taskbar(Gtk.Window):
         )
         self.center_box.pack_start(tv_btn, False, False, 0)
 
-        self.pinned_defs = [
-            {
-                "id": "explorer",
-                "title": "File Explorer",
-                "match": ("thunar", "org.xfce.thunar", "nautilus"),
-                "icons": [os.path.join(ICONS_DIR, "win11-explorer.svg"), "system-file-manager"],
-                "cmd": "thunar",
-            },
-            {
-                "id": "terminal",
-                "title": "Terminal",
-                "match": ("qterminal", "xfce4-terminal", "kitty", "alacritty", "gnome-terminal"),
-                "icons": [os.path.join(ICONS_DIR, "win11-terminal.svg"), "utilities-terminal"],
-                "cmd": "qterminal || xfce4-terminal || x-terminal-emulator",
-            },
-            {
-                "id": "browser",
-                "title": "Brave Browser",
-                "match": ("brave-browser", "brave", "firefox", "firefox-esr", "chromium"),
-                "icons": ["brave-browser", "firefox-esr", "web-browser"],
-                "cmd": "brave-browser || firefox || x-www-browser",
-            },
-            {
-                "id": "vscode",
-                "title": "Visual Studio Code",
-                "match": ("com.microsoft.vscode", "code", "vscodium", "antigravity"),
-                "icons": [os.path.join(ICONS_DIR, "win11-vscode.svg"), "com.visualstudio.code"],
-                "cmd": "code",
-            },
-            {
-                "id": "settings",
-                "title": "Settings",
-                "match": ("settings & control panel",),
-                "icons": [os.path.join(ICONS_DIR, "win11-settings.svg"), "preferences-system"],
-                "cmd": None,
-                "shell_mode": "settings",
-            },
-        ]
-
-        self.pinned_slots = {}
-        for pdef in self.pinned_defs:
-            pb = load_scaled_pixbuf(pdef["icons"], ICON_PX)
-            slot = AppDockSlot(
-                self.wnck,
-                pdef["title"],
-                pb,
-                launch_cmd=pdef.get("cmd"),
-                shell_mode=pdef.get("shell_mode"),
-            )
-            self.pinned_slots[pdef["id"]] = slot
-            self.center_box.pack_start(slot, False, False, 0)
+        self.pinned_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.center_box.pack_start(self.pinned_box, False, False, 0)
 
         self.dynamic_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.center_box.pack_start(self.dynamic_box, False, False, 0)
+
+        self.pinned_defs = []
+        self.pinned_slots = {}
         self.dynamic_slots = {}
+        self.rebuild_pinned_slots()
 
         # 3. FAR-RIGHT: '⌃' Chevron + ENG/US + Quick Settings + Clock/Bell + Show Desktop
         right_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -963,12 +1299,82 @@ class Win11Taskbar(Gtk.Window):
         self.wnck.connect("window-closed", lambda *_: self.sync_windows())
         self.wnck.connect("active-window-changed", lambda *_: self.sync_windows())
 
-        GLib.timeout_add(1000, self.search_widget.poll_config)
+        GLib.timeout_add(1000, self.poll_config_and_pins)
         GLib.timeout_add(4000, self.qs_pill.refresh_status_async)
         GLib.timeout_add(5000, self.clock_pill.refresh_clock_async)
 
         self._reposition_and_strut()
         self.sync_windows()
+
+    def rebuild_pinned_slots(self):
+        self.pinned_defs = load_pinned_apps()
+        try:
+            self._pinned_mtime = os.stat(PINNED_PATH).st_mtime if os.path.isfile(PINNED_PATH) else 0
+        except Exception:
+            self._pinned_mtime = 0
+
+        for ch in self.pinned_box.get_children():
+            self.pinned_box.remove(ch)
+        self.pinned_slots.clear()
+
+        for pdef in self.pinned_defs:
+            pb = load_scaled_pixbuf(pdef.get("icons", []), ICON_PX)
+            slot = AppDockSlot(
+                self,
+                pdef["title"],
+                pb,
+                app_id=pdef["id"],
+                is_pinned=True,
+                launch_cmd=pdef.get("cmd"),
+                shell_mode=pdef.get("shell_mode"),
+            )
+            self.pinned_slots[pdef["id"]] = slot
+            self.pinned_box.pack_start(slot, False, False, 0)
+        self.pinned_box.show_all()
+
+    def pin_window_app(self, win, title):
+        cg = (win.get_class_group_name() or "").lower()
+        ci = (win.get_class_instance_name() or "").lower()
+        pid = win.get_pid()
+        exec_cmd = cg
+        try:
+            if pid > 0:
+                raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\x00")[0].decode("utf-8", errors="ignore")
+                if raw:
+                    exec_cmd = raw
+        except Exception:
+            pass
+        app_id = (cg or ci or title).lower().replace(" ", "-")
+        pins = load_pinned_apps()
+        if any(p["id"] == app_id for p in pins):
+            return
+        pins.append({
+            "id": app_id,
+            "title": win.get_class_group_name() or title,
+            "match": [m for m in (cg, ci) if m],
+            "icons": [cg, ci, "application-x-executable"],
+            "cmd": exec_cmd,
+        })
+        save_pinned_apps(pins)
+        self.rebuild_pinned_slots()
+        self.sync_windows()
+
+    def unpin_app(self, app_id):
+        pins = [p for p in load_pinned_apps() if p["id"] != app_id]
+        save_pinned_apps(pins)
+        self.rebuild_pinned_slots()
+        self.sync_windows()
+
+    def poll_config_and_pins(self):
+        self.search_widget.poll_config()
+        try:
+            st = os.stat(PINNED_PATH).st_mtime if os.path.isfile(PINNED_PATH) else 0
+            if st != self._pinned_mtime:
+                self.rebuild_pinned_slots()
+                self.sync_windows()
+        except Exception:
+            pass
+        return True
 
     def _get_geom(self):
         display = Gdk.Display.get_default()
@@ -1045,7 +1451,7 @@ class Win11Taskbar(Gtk.Window):
             wtype = w.get_window_type()
             if wtype in (Wnck.WindowType.DESKTOP, Wnck.WindowType.DOCK, Wnck.WindowType.SPLASHSCREEN):
                 continue
-            if w.get_name() in ("Win11-Taskbar", "Win11-Taskbar-Muheeb", "Task View"):
+            if w.get_name() in ("Win11-Taskbar", "Win11-Taskbar-Muheeb", "Task View", "Voice Assistant"):
                 continue
 
             cg = (w.get_class_group_name() or "").lower()
@@ -1053,7 +1459,7 @@ class Win11Taskbar(Gtk.Window):
             wn = (w.get_name() or "").lower()
             matched_id = None
             for pdef in self.pinned_defs:
-                if any(m in cg or m in ci or m in wn for m in pdef["match"]):
+                if any(m in cg or m in ci or m in wn for m in pdef.get("match", [])):
                     matched_id = pdef["id"]
                     break
 
@@ -1065,7 +1471,8 @@ class Win11Taskbar(Gtk.Window):
 
         for pdef in self.pinned_defs:
             pid = pdef["id"]
-            self.pinned_slots[pid].update_state(pinned_buckets[pid], active_win)
+            if pid in self.pinned_slots:
+                self.pinned_slots[pid].update_state(pinned_buckets[pid], active_win)
 
         for key in list(self.dynamic_slots.keys()):
             if key not in unpinned_groups:
@@ -1082,7 +1489,7 @@ class Win11Taskbar(Gtk.Window):
             )
             if key not in self.dynamic_slots:
                 title = w0.get_class_group_name() or w0.get_name() or "App"
-                slot = AppDockSlot(self.wnck, title, scaled_pb, windows=wins)
+                slot = AppDockSlot(self, title, scaled_pb, app_id=key, is_pinned=False, windows=wins)
                 self.dynamic_slots[key] = slot
                 self.dynamic_box.pack_start(slot, False, False, 0)
                 slot.show_all()
@@ -1101,8 +1508,7 @@ def main():
     with open(pid_file, "w") as f:
         f.write(str(os.getpid()))
 
-    # Ensure resident Win11 Shell Daemon is running for <15ms instant flyouts
-    if not os.path.exists(SOCK_PATH):
+    if not os.path.exists(SHELL_SOCK):
         spawn(f"python3 '{SHELL_PY}' --daemon")
 
     provider = Gtk.CssProvider()

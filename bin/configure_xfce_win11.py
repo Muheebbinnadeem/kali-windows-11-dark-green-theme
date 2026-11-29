@@ -134,6 +134,7 @@ def configure_all_win11_shortcuts(shell_py):
     # Remove raw Super_L binding so Super+<Key> chords never conflict;
     # use xcape -> <Primary>Escape for solo Windows key tap!
     xfreset("xfce4-keyboard-shortcuts", "/commands/custom/Super_L")
+    voice_py = os.path.join(os.path.dirname(shell_py), "win11_voice.py")
 
     shortcuts = {
         "<Primary>Escape": f"python3 '{shell_py}' start",         # Solo Win key (via xcape) & Ctrl+Esc
@@ -142,6 +143,7 @@ def configure_all_win11_shortcuts(shell_py):
         "<Super>a": f"python3 '{shell_py}' control",              # Win + A -> Wi-Fi/BT Quick Settings
         "<Super>n": f"python3 '{shell_py}' notifications",        # Win + N -> Notifications & Calendar
         "<Super>w": f"python3 '{shell_py}' widgets",              # Win + W -> Widgets Board
+        "<Super>c": f"python3 '{voice_py}' toggle",               # Win + C -> Bilingual Voice Assistant ("Hey Laptop")
         "<Super>e": "thunar",                                     # Win + E -> File Explorer
         "<Super>i": f"python3 '{shell_py}' settings",             # Win + I -> Win11 Settings
         "<Super>r": f"python3 '{shell_py}' run",                  # Win + R -> Win11 Run Dialog
@@ -257,13 +259,44 @@ def main():
         with open(bm_file, "w", encoding="utf-8") as f:
             f.write("\n".join(clean_bm) + ("\n" if clean_bm else ""))
 
-    # 4. Notifications & Complete Windows 11 Shortcut Suite
+    # 4. Notifications & Complete Windows 11 Shortcut Suite + Built-in Desktop App Installer
     xfset("xfce4-notifyd", "/notify-location", "uint", "3")
     configure_all_win11_shortcuts(shell_py)
 
-    # 5. Start Instant Shell Daemon + Native Windows 11 Dock Taskbar
+    desktop_dir = os.path.expanduser("~/Desktop")
+    os.makedirs(desktop_dir, exist_ok=True)
+    old_badge = os.path.join(desktop_dir, "Win11-Made-by-Muheeb.desktop")
+    if os.path.exists(old_badge):
+        try:
+            os.remove(old_badge)
+        except OSError:
+            pass
+
+    installer_desktop = os.path.join(desktop_dir, "Install-Apps.desktop")
+    store_icon = os.path.join(icons_dir, "win11-store.svg")
+    with open(installer_desktop, "w", encoding="utf-8") as f:
+        f.write(
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            "Name=Install Apps\n"
+            "Comment=Search & install Linux applications with sudo\n"
+            f"Exec=python3 '{shell_py}' installapp\n"
+            f"Icon={store_icon}\n"
+            "Terminal=false\n"
+            "StartupNotify=true\n"
+            "Categories=System;PackageManager;\n"
+        )
+    os.chmod(installer_desktop, 0o755)
+    sh(f"gio set '{installer_desktop}' metadata::trusted true")
+
+    # 5. Start Instant Shell Daemon + Native Windows 11 Dock Taskbar + Voice Assistant Daemon
     sh("pkill -x xfce4-panel")
-    for pfile_name, pat in (("win11_taskbar.pid", "[w]in11_taskbar.py"), ("win11_shell_daemon.pid", "[w]in11_shell.py --daemon")):
+    for pfile_name, pat in (
+        ("win11_taskbar.pid", "[w]in11_taskbar.py"),
+        ("win11_shell_daemon.pid", "[w]in11_shell.py --daemon"),
+        ("win11_voice.pid", "[w]in11_voice.py"),
+    ):
         pf = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/win11-{os.getuid()}"), pfile_name)
         if os.path.isfile(pf):
             try:
@@ -287,9 +320,17 @@ def main():
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
+    voice_py = os.path.join(install_dir, "shell", "win11_voice.py")
+    subprocess.Popen(
+        ["python3", voice_py, "--daemon"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
     sh("xfdesktop --reload")
     sh("thunar -q")
-    print("Configured Permanent 125% Windows 11 Dark Green Desktop (Daemon + Taskbar + TaskView + TaskMgr).")
+    print("Configured Permanent 125% Windows 11 Dark Green Desktop (Daemon + Taskbar + Voice + Installer).")
 
 
 if __name__ == "__main__":

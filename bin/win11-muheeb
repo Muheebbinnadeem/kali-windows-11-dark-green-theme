@@ -3,13 +3,17 @@
 set -euo pipefail
 INSTALL_DIR="$HOME/.local/share/win11-muheeb"
 SHELL_PY="$INSTALL_DIR/shell/win11_shell.py"
+VOICE_PY="$INSTALL_DIR/shell/win11_voice.py"
 
 case "${1:-help}" in
     apply)
         python3 "$INSTALL_DIR/bin/configure_xfce_win11.py"
         ;;
-    start|search|control|notifications|widgets|taskview|taskmgr|snip|snip-full|run|winx|settings|controlpanel|time|winver)
+    start|search|control|notifications|widgets|taskview|taskmgr|installapp|snip|snip-full|run|winx|settings|controlpanel|time|winver)
         exec python3 "$SHELL_PY" "$1"
+        ;;
+    voice)
+        exec python3 "$VOICE_PY" "${2:-toggle}"
         ;;
     about)
         exec python3 "$SHELL_PY" winver

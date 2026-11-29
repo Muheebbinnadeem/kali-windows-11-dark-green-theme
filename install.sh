@@ -21,15 +21,15 @@ echo -e "${EMERALD}=============================================================
 
 # 1. Check / Install minimal required packages if missing on a fresh Kali install
 MISSING_PKGS=()
-for cmd_pkg in "xfconf-query:xfce4-settings" "python3:python3" "rofi:rofi" "notify-send:libnotify-bin" "xcape:xcape" "xclip:xclip"; do
+for cmd_pkg in "xfconf-query:xfce4-settings" "python3:python3" "rofi:rofi" "notify-send:libnotify-bin" "xcape:xcape" "xclip:xclip" "ffmpeg:ffmpeg" "parecord:pulseaudio-utils" "spd-say:speech-dispatcher"; do
     cmd="${cmd_pkg%%:*}"
     pkg="${cmd_pkg##*:}"
     if ! command -v "$cmd" >/dev/null 2>&1; then
         MISSING_PKGS+=("$pkg")
     fi
 done
-if ! python3 -c "import gi, cairo, PIL" >/dev/null 2>&1; then
-    MISSING_PKGS+=("python3-gi" "python3-gi-cairo" "gir1.2-gtk-3.0" "python3-pil")
+if ! python3 -c "import gi, cairo, PIL, numpy, requests" >/dev/null 2>&1; then
+    MISSING_PKGS+=("python3-gi" "python3-gi-cairo" "gir1.2-gtk-3.0" "python3-pil" "python3-numpy" "python3-requests")
 fi
 
 if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
@@ -174,7 +174,8 @@ echo -e "${GREEN}  ✓ Installation Complete! — Made by Muheeb${RESET}"
 echo -e "  • Start Menu:         Click ⊞ Start or press Super (Windows key)"
 echo -e "  • Control Bar:        Click Wi-Fi/Sound/Battery pill (or Super+A)"
 echo -e "  • Notification Bar:   Click Clock/Date/Bell pill (or Super+N)"
-echo -e "  • Widgets Board:      Click Weather/Muheeb left pill (or Super+W)"
-echo -e "  • About Dialog:       Run 'winver' or click 'Win11 • Made by Muheeb'"
+echo -e "  • Widgets Board:      Click Weather/Home left pill (or Super+W)"
+echo -e "  • Voice Assistant:    Say 'Hey Laptop' or press Super+C (English + Urdu)"
+echo -e "  • Install Apps:       Double-click 'Install Apps' on Desktop"
 echo -e "  • Restore Original:   Run './uninstall.sh' or 'win11-muheeb restore'"
 echo -e "${EMERALD}==================================================================${RESET}"

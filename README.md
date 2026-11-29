@@ -32,13 +32,24 @@ This self-contained repository transforms **Kali GNU/Linux (XFCE)** into a pixel
 |---|---|
 | ![Windows 11 Start Menu and File Explorer on Kali Linux](assets/screenshots/start-explorer-125.png) | ![Windows 11 Quick Settings Wi-Fi and Bluetooth on Kali Linux](assets/screenshots/quick-settings-125.png) |
 
+| Bilingual Voice Assistant (`"Hey Laptop"` / `Win+C`) | Built-in Desktop App Installer (`sudo`) |
+|---|---|
+| ![Windows 11 Voice Assistant English and Urdu on Kali Linux](assets/screenshots/voice-assistant.png) | ![Windows 11 Built-in App Installer on Kali Linux](assets/screenshots/app-installer.png) |
+
 ---
 
 ## ✨ Full Feature List
 
-- **🎯 True-Centered `56px` Windows 11 Taskbar (`125%` Recommended Scale / `120 DPI`)**
-  - Mathematical left-right width balancing places Start, Search, Task View, Explorer, Terminal, Browser, VS Code, Settings, and Running App icons **dead-center** on screen.
+- **🎯 Spacious `66px` Centered Windows 11 Taskbar (`125%` Recommended Scale / `120 DPI`)**
+  - Mathematical left-right width balancing places Start, Search, Voice Orb, Task View, Explorer, Terminal, Browser, VS Code, App Installer, Settings, and Running App icons **dead-center** on screen.
+  - **Dynamic Pin / Unpin**: Right-click any open or pinned app on the Taskbar or any app inside the Start Menu to **Pin to taskbar** or **Unpin from taskbar** (`~/.config/win11-muheeb/pinned_apps.json`).
+  - **Multi-Window Hover Previews**: Hover your cursor over any running taskbar app icon to display live side-by-side thumbnail cards for every open window/tab (with one-click focus or `✕` close).
   - Crisp **monochrome Fluent vector tray icons** (`Wi-Fi + Speaker + Battery` unified Quick Settings pill & `Time/Date + Bell` Notification pill) — zero duplicate Linux `nm-applet` or `blueman` clutter.
+- **🎙️ Bilingual Siri-Style Voice Assistant (`"Hey Laptop"` • English + Urdu • `Win + C`)**
+  - Hands-free wake-word detection (**`"Hey Laptop"`**, `"Ok Laptop"`, `"Suno Laptop"`) plus instant hotkey (`Win + C`) and animated green waveform Orb.
+  - Understands **English, Roman Urdu, and Urdu script** commands (`"time batao"`, `"open browser"`, `"volume 70"`, `"wifi off karo"`, `"battery kitni hai"`, `"YouTube pe songs chalao"`, etc.) with spoken & visual replies.
+- **📦 Built-in Desktop App Installer (`Install Apps`)**
+  - Dedicated **`Install Apps`** shortcut directly on the Desktop and Taskbar — search `apt` packages, pick popular apps (`VLC`, `GIMP`, `OBS Studio`, `htop`, etc.), and install or remove via `sudo`/`pkexec` with live progress bar and output logs.
 - **📶 Complete In-Panel Wi-Fi, Bluetooth & Sound Management (`Win + A`)**
   - Scan nearby **Wi-Fi networks**, enter passwords, connect, and disconnect directly inside the bottom-right Quick Settings flyout.
   - Discover, connect, and disconnect **Bluetooth devices** and switch **Audio Output** devices without leaving the taskbar.
@@ -103,6 +114,7 @@ Press **`Win + I`** (or click the **Settings** icon on the taskbar) anytime to c
 | `Win + A` | Open **Quick Settings (Wi-Fi, Bluetooth, Brightness, Sound)** |
 | `Win + N` | Open **Notification Center & Calendar** |
 | `Win + W` | Open **Widgets Board** |
+| `Win + C` (or say `"Hey Laptop"`) | Launch **Bilingual Voice Assistant (English + Urdu)** |
 | `Win + E` | Open **File Explorer** |
 | `Win + I` | Open **Windows 11 Settings & Display Scale** |
 | `Win + R` | Open **Run Dialog** (`cmd`, `wt`, `explorer`, `notepad`, `winver`) |

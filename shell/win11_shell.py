@@ -21,6 +21,7 @@ import getpass
 import json
 import operator
 import os
+import re
 import shlex
 import signal
 import socket
@@ -45,6 +46,7 @@ except ImportError:
     psutil = None
 
 from win11_apps import (
+    AppInstallerWindow,
     SettingsControlWindow,
     TaskManagerWindow,
     TaskViewOverlay,
@@ -639,7 +641,7 @@ class BaseFlyout(Gtk.Window):
 
     def _calc_clamped_pos(self, w, h):
         mx, my, mw, mh = get_primary_geometry()
-        panel_h = 60
+        panel_h = 66
         gap = 14
         if self._align == "center":
             x = mx + (mw - w) // 2
@@ -825,29 +827,29 @@ class StartMenuFlyout(BaseFlyout):
 
         icons_dir = os.path.join(self.repo_root, "assets", "icons")
         me = os.path.abspath(__file__)
+        voice_py = os.path.join(os.path.dirname(me), "win11_voice.py")
         pinned_specs = [
-            ("File Explorer", [os.path.join(icons_dir, "win11-explorer.svg"), "system-file-manager"], "thunar"),
-            ("Terminal", [os.path.join(icons_dir, "win11-terminal.svg"), "utilities-terminal"], "qterminal || xfce4-terminal"),
-            ("Browser", ["brave-browser", "firefox-esr", "web-browser"], "brave-browser || firefox"),
-            ("VS Code", ["code", "accessories-text-editor"], "code || mousepad"),
-            ("Settings", [os.path.join(icons_dir, "win11-settings.svg")], f"python3 '{me}' settings"),
-            ("Wi-Fi & BT", ["preferences-system-network"], f"python3 '{me}' control"),
-            ("Snipping Tool", ["applets-screenshooter"], f"python3 '{me}' snip"),
-            ("Search Setup", [os.path.join(icons_dir, "win11-search.svg")], f"python3 '{me}' search"),
-            ("Widgets", [os.path.join(icons_dir, "win11-widgets.svg")], f"python3 '{me}' widgets"),
-            ("Task Manager", ["utilities-system-monitor"], f"python3 '{me}' taskmgr"),
-            ("Control Panel", ["preferences-desktop", "preferences-system"], f"python3 '{me}' controlpanel"),
-            ("Task View", [os.path.join(icons_dir, "win11-taskview.svg")], f"python3 '{me}' taskview"),
-            ("About Win11", [os.path.join(icons_dir, "win11-start.svg")], f"python3 '{me}' winver"),
-            ("Downloads", ["folder-download"], f"thunar '{os.path.expanduser('~/Downloads')}'"),
-            ("Documents", ["folder-documents"], f"thunar '{os.path.expanduser('~/Documents')}'"),
-            ("Pictures", ["folder-pictures"], f"thunar '{os.path.expanduser('~/Pictures')}'"),
-            ("Screenshots", ["folder-pictures"], f"thunar '{os.path.expanduser('~/Pictures/Screenshots')}'"),
-            ("Text Editor", ["org.xfce.mousepad", "accessories-text-editor"], "mousepad"),
-            ("Kali Tweaks", ["kali-menu", "security-high"], "kali-tweaks || qterminal -e kali-tweaks"),
+            ("File Explorer", [os.path.join(icons_dir, "win11-explorer.svg"), "system-file-manager"], "thunar", ["thunar", "org.xfce.thunar", "nautilus"], "explorer"),
+            ("Terminal", [os.path.join(icons_dir, "win11-terminal.svg"), "utilities-terminal"], "qterminal || xfce4-terminal", ["qterminal", "xfce4-terminal"], "terminal"),
+            ("Browser", ["brave-browser", "firefox-esr", "web-browser"], "brave-browser || firefox", ["brave-browser", "brave", "firefox"], "browser"),
+            ("VS Code", ["code", "accessories-text-editor"], "code || mousepad", ["code", "code-oss"], "vscode"),
+            ("App Installer", [os.path.join(icons_dir, "win11-store.svg"), "system-software-install"], f"python3 '{me}' installapp", ["win11-installer", "app installer"], "store"),
+            ("Voice Assistant", [os.path.join(icons_dir, "win11-voice.svg"), "audio-input-microphone"], f"python3 '{voice_py}' toggle", ["win11-voice"], "voice"),
+            ("Settings", [os.path.join(icons_dir, "win11-settings.svg")], f"python3 '{me}' settings", ["win11-settings"], "settings"),
+            ("Wi-Fi & BT", ["preferences-system-network"], f"python3 '{me}' control", ["win11-control"], "wifi-bt"),
+            ("Snipping Tool", ["applets-screenshooter"], f"python3 '{me}' snip", ["xfce4-screenshooter"], "snip"),
+            ("Search Setup", [os.path.join(icons_dir, "win11-search.svg")], f"python3 '{me}' search", ["win11-search"], "search-setup"),
+            ("Widgets", [os.path.join(icons_dir, "win11-widgets.svg")], f"python3 '{me}' widgets", ["win11-widgets"], "widgets"),
+            ("Task Manager", ["utilities-system-monitor"], f"python3 '{me}' taskmgr", ["win11-taskmgr"], "taskmgr"),
+            ("Control Panel", ["preferences-desktop", "preferences-system"], f"python3 '{me}' controlpanel", ["win11-controlpanel"], "controlpanel"),
+            ("Task View", [os.path.join(icons_dir, "win11-taskview.svg")], f"python3 '{me}' taskview", ["win11-taskview"], "taskview"),
+            ("About Win11", [os.path.join(icons_dir, "win11-start.svg")], f"python3 '{me}' winver", ["win11-winver"], "winver"),
+            ("Downloads", ["folder-download"], f"thunar '{os.path.expanduser('~/Downloads')}'", ["downloads"], "downloads"),
+            ("Documents", ["folder-documents"], f"thunar '{os.path.expanduser('~/Documents')}'", ["documents"], "documents"),
+            ("Text Editor", ["org.xfce.mousepad", "accessories-text-editor"], "mousepad", ["mousepad"], "mousepad"),
         ]
 
-        for idx, (title, ic_list, cmd) in enumerate(pinned_specs):
+        for idx, (title, ic_list, cmd, match_keys, app_id) in enumerate(pinned_specs):
             btn = Gtk.Button()
             btn.get_style_context().add_class("app-tile")
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -862,6 +864,11 @@ class StartMenuFlyout(BaseFlyout):
             vb.pack_start(tl, False, False, 0)
             btn.add(vb)
             btn.connect("clicked", lambda _, c=cmd: (spawn_detached(c), self.close_flyout()))
+            btn.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            btn.connect(
+                "button-press-event",
+                lambda w, ev, aid=app_id, t=title, mk=match_keys, ic=ic_list, c=cmd: self._on_pin_context(w, ev, aid, t, mk, ic, c),
+            )
             grid.attach(btn, idx % 6, idx // 6, 1, 1)
 
         box.pack_start(grid, False, False, 0)
@@ -937,6 +944,53 @@ class StartMenuFlyout(BaseFlyout):
         box.pack_start(sc, True, True, 0)
         return box
 
+    def _pinned_json_path(self):
+        return os.path.expanduser("~/.config/win11-muheeb/pinned_apps.json")
+
+    def _load_taskbar_pins(self):
+        p = self._pinned_json_path()
+        try:
+            if os.path.isfile(p):
+                data = json.load(open(p, "r", encoding="utf-8"))
+                if isinstance(data, list):
+                    return data
+        except Exception:
+            pass
+        return []
+
+    def _is_pinned(self, app_id, cmd):
+        pins = self._load_taskbar_pins()
+        return any(item.get("id") == app_id or item.get("cmd") == cmd for item in pins)
+
+    def _toggle_taskbar_pin(self, app_id, title, match_keys, icons, cmd):
+        p = self._pinned_json_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        pins = self._load_taskbar_pins()
+        if self._is_pinned(app_id, cmd):
+            pins = [item for item in pins if item.get("id") != app_id and item.get("cmd") != cmd]
+        else:
+            pins.append({
+                "id": app_id,
+                "title": title,
+                "match": match_keys,
+                "icons": icons,
+                "cmd": cmd,
+            })
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(pins, f, indent=2)
+
+    def _on_pin_context(self, widget, ev, app_id, title, match_keys, icons, cmd):
+        if ev.button != 3:
+            return False
+        menu = Gtk.Menu()
+        pinned = self._is_pinned(app_id, cmd)
+        mi = Gtk.MenuItem(label="Unpin from taskbar" if pinned else "Pin to taskbar")
+        mi.connect("activate", lambda *_: self._toggle_taskbar_pin(app_id, title, match_keys, icons, cmd))
+        menu.append(mi)
+        menu.show_all()
+        menu.popup_at_pointer(ev)
+        return True
+
     def _make_app_row(self, app):
         btn = Gtk.Button()
         btn.get_style_context().add_class("rec-row")
@@ -946,10 +1000,22 @@ class StartMenuFlyout(BaseFlyout):
         img.set_pixel_size(24)
         hb.pack_start(img, False, False, 0)
         vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        vb.pack_start(Gtk.Label(label=app.get_display_name(), xalign=0), False, False, 0)
+        title = app.get_display_name() or "Application"
+        vb.pack_start(Gtk.Label(label=title, xalign=0), False, False, 0)
         hb.pack_start(vb, True, True, 0)
         btn.add(hb)
         btn.connect("clicked", lambda _, a=app: (a.launch([], None), self.close_flyout()))
+        exe = os.path.basename((app.get_executable() or "").split()[0])
+        raw_cmd = app.get_commandline() or exe or title.lower()
+        clean_cmd = re.sub(r"\s+%[a-zA-Z]", "", raw_cmd).strip()
+        icon_str = gicon.to_string() if gicon else "application-x-executable"
+        app_id = (app.get_id() or title.lower().replace(" ", "-")).replace(".desktop", "")
+        match_keys = [k for k in {exe.lower(), title.lower()} if k]
+        btn.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        btn.connect(
+            "button-press-event",
+            lambda w, ev, aid=app_id, t=title, mk=match_keys, ic=[icon_str, "application-x-executable"], c=clean_cmd: self._on_pin_context(w, ev, aid, t, mk, ic, c),
+        )
         return btn
 
     def on_search_changed(self, entry):
@@ -2557,6 +2623,7 @@ class ShellDaemon:
         self.taskview_win = None
         self.taskmgr_win = None
         self.settings_win = None
+        self.installer_win = None
         # Pre-warm app list in background immediately at daemon boot
         threading.Thread(target=get_all_apps, daemon=True).start()
         if load_user_settings().get("auto_time", True):
@@ -2599,6 +2666,19 @@ class ShellDaemon:
                 self.settings_win.present_win(tab_map[mode])
             else:
                 self.settings_win.present_win(tab_map[mode])
+            return
+
+        if mode == "installapp":
+            self._clear_flyout()
+            if not self.installer_win:
+                self.installer_win = AppInstallerWindow(lambda: None)
+            self.installer_win.present_win()
+            return
+
+        if mode == "voice":
+            self._clear_flyout()
+            voice_py = os.path.join(self.repo_root, "shell", "win11_voice.py")
+            spawn_detached(f"python3 '{voice_py}' toggle")
             return
 
         # Toggle off if same flyout is currently open
@@ -2690,6 +2770,10 @@ def main():
     if mode == "snip-full":
         take_snip("fullscreen")
         return
+    if mode == "voice":
+        voice_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "win11_voice.py")
+        subprocess.Popen(["python3", voice_py, "toggle"], start_new_session=True)
+        return
 
     provider = Gtk.CssProvider()
     provider.load_from_data(SHELL_CSS)
@@ -2714,10 +2798,17 @@ def main():
     elif mode == "taskmgr":
         win = TaskManagerWindow(lambda: Gtk.main_quit())
         win.present_win()
+    elif mode == "installapp":
+        win = AppInstallerWindow(lambda: Gtk.main_quit())
+        win.present_win()
     elif mode in ("settings", "controlpanel", "time"):
         tab_map = {"settings": "system", "controlpanel": "controlpanel", "time": "time"}
         win = SettingsControlWindow(repo_root, lambda: Gtk.main_quit(), tab_map[mode])
         win.present_win(tab_map[mode])
+    elif mode == "voice":
+        voice_py = os.path.join(repo_root, "shell", "win11_voice.py")
+        spawn_detached(f"python3 '{voice_py}' toggle")
+        return
     else:
         win = build_flyout_for_mode(mode, repo_root)
         if keep_open:
