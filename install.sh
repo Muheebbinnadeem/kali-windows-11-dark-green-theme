@@ -114,14 +114,6 @@ new_actions = [
         "description": "Open current folder in Terminal",
         "directories": True,
     },
-    {
-        "icon": os.path.join(install_dir, "assets", "icons", "win11-start.svg"),
-        "name": "Windows 11 Pro • Made by Muheeb",
-        "unique-id": "9911002",
-        "command": f"python3 '{shell_py}' winver",
-        "description": "About Windows 11 Dark Green Theme — Made by Muheeb",
-        "directories": True,
-    },
 ]
 
 for spec in new_actions:
@@ -150,17 +142,21 @@ EOF
 chmod +x "$BIN_DIR/winver" "$INSTALL_DIR/bin/win11-muheeb"
 
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
-    if [ -f "$rc" ] && ! grep -q "WIN11_MUHEEB_BANNER" "$rc"; then
-        cat >> "$rc" <<'RCEOF'
-
-# WIN11_MUHEEB_BANNER
-export PATH="$HOME/.local/bin:$PATH"
-if [ -t 1 ]; then
-    printf "\033[38;5;42m⊞ Windows 11 Pro (Dark Green)\033[0m • \033[1;32mMade by Muheeb\033[0m\n"
-fi
-RCEOF
+    if [ -f "$rc" ]; then
+        sed -i '/# WIN11_MUHEEB_BANNER/,+5d' "$rc" 2>/dev/null || true
+        grep -q 'WIN11_PATH_EXPORT' "$rc" || printf '\n# WIN11_PATH_EXPORT\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rc"
     fi
 done
+rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop"
+
+# 7b. Auto-detect timezone & enable Internet Time Sync (NTP) when sudo is available
+if command -v timedatectl >/dev/null 2>&1; then
+    AUTO_TZ=$(curl -fsSL --connect-timeout 3 "http://ip-api.com/line/?fields=timezone" 2>/dev/null || true)
+    if sudo -n true 2>/dev/null; then
+        [ -n "$AUTO_TZ" ] && sudo timedatectl set-timezone "$AUTO_TZ" >/dev/null 2>&1 || true
+        sudo timedatectl set-ntp true >/dev/null 2>&1 || true
+    fi
+fi
 
 # 8. Apply XFCE4 Panel, XFWM4, Wallpaper, Shortcuts & Explorer Configuration
 if [ -n "${DISPLAY:-}" ]; then

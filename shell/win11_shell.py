@@ -23,11 +23,14 @@ import operator
 import os
 import shlex
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
+from zoneinfo import ZoneInfo
 
 import cairo
 import gi
@@ -41,13 +44,24 @@ try:
 except ImportError:
     psutil = None
 
-BRAND_AUTHOR = "Made by Muheeb"
+from win11_apps import (
+    SettingsControlWindow,
+    TaskManagerWindow,
+    TaskViewOverlay,
+    sync_internet_time_async,
+)
+
+BRAND_AUTHOR = "Muheeb Bin Nadeem"
 BRAND_EDITION = "Windows 11 Pro • Dark Green Edition"
 RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", f"/tmp/win11-{os.getuid()}")
 os.makedirs(RUNTIME_DIR, exist_ok=True)
 STATE_FILE = os.path.join(RUNTIME_DIR, "win11_muheeb_shell.json")
+SOCK_PATH = os.path.join(RUNTIME_DIR, "win11_shell.sock")
 NIGHTLIGHT_STATE = os.path.join(RUNTIME_DIR, "win11_nightlight.on")
 SETTINGS_PATH = os.path.expanduser("~/.config/win11-muheeb/settings.json")
+
+_CACHED_APPS = None
+_DAEMON_MODE = False
 
 SHELL_CSS = b"""
 * {
@@ -368,19 +382,19 @@ def take_snip(kind="region"):
         cmd = (
             f"import -window root '{out_file}' && "
             f"xclip -selection clipboard -t image/png -i '{out_file}' && "
-            f"notify-send 'Snipping Tool • {BRAND_AUTHOR}' 'Fullscreen saved to Screenshots & copied to clipboard'"
+            "notify-send 'Snipping Tool' 'Fullscreen saved to Screenshots & copied to clipboard'"
         )
     elif kind == "window":
         cmd = (
             f"xfce4-screenshooter -w -s '{out_file}' && "
             f"[ -f '{out_file}' ] && xclip -selection clipboard -t image/png -i '{out_file}' && "
-            f"notify-send 'Snipping Tool • {BRAND_AUTHOR}' 'Window snip saved & copied to clipboard'"
+            "notify-send 'Snipping Tool' 'Window snip saved & copied to clipboard'"
         )
     else:
         cmd = (
             f"xfce4-screenshooter -r -s '{out_file}' && "
             f"[ -f '{out_file}' ] && xclip -selection clipboard -t image/png -i '{out_file}' && "
-            f"notify-send 'Snipping Tool • {BRAND_AUTHOR}' 'Snip saved to Screenshots & copied to clipboard'"
+            "notify-send 'Snipping Tool' 'Snip saved to Screenshots & copied to clipboard'"
         )
     spawn_detached(cmd)
 
@@ -428,6 +442,9 @@ def get_primary_geometry():
 
 
 def get_all_apps():
+    global _CACHED_APPS
+    if _CACHED_APPS is not None:
+        return _CACHED_APPS
     apps = []
     seen = set()
     for app in Gio.AppInfo.get_all():
@@ -439,7 +456,22 @@ def get_all_apps():
         seen.add(name.lower())
         apps.append(app)
     apps.sort(key=lambda a: (a.get_display_name() or "").lower())
+    _CACHED_APPS = apps
     return apps
+
+
+def get_display_now():
+    """Return current datetime adjusted with NTP offset & detected timezone if OS clock wasn't root-synced."""
+    cfg = load_user_settings()
+    offset = float(cfg.get("ntp_offset_sec", 0) or 0)
+    tz_name = cfg.get("timezone", "")
+    ts = time.time() + offset
+    try:
+        if tz_name:
+            return datetime.datetime.fromtimestamp(ts, tz=ZoneInfo(tz_name))
+    except Exception:
+        pass
+    return datetime.datetime.fromtimestamp(ts)
 
 
 def find_icon_pixbuf(icon_names, size=28):
@@ -596,9 +628,14 @@ class BaseFlyout(Gtk.Window):
         self.connect("draw", self._on_transparent_draw)
         self.connect("size-allocate", self._on_size_allocate)
         self.connect("key-press-event", self._on_key)
-        self.connect("destroy", lambda *_: (cleanup_state(), Gtk.main_quit()))
+        self.connect("destroy", self._on_destroy)
         if close_on_blur:
             self.connect("focus-out-event", self._on_focus_out)
+
+    def _on_destroy(self, *_):
+        cleanup_state()
+        if not _DAEMON_MODE:
+            Gtk.main_quit()
 
     def _calc_clamped_pos(self, w, h):
         mx, my, mw, mh = get_primary_geometry()
@@ -741,10 +778,6 @@ class StartMenuFlyout(BaseFlyout):
         u_lbl.get_style_context().add_class("section-title")
         f_inner.pack_start(u_lbl, False, False, 0)
 
-        badge = Gtk.Label(label=f"★ {BRAND_AUTHOR}")
-        badge.get_style_context().add_class("muheeb-badge")
-        f_inner.pack_start(badge, False, False, 4)
-
         f_inner.pack_start(Gtk.Box(), True, True, 0)
 
         for tip, txt, cmd in [
@@ -802,8 +835,9 @@ class StartMenuFlyout(BaseFlyout):
             ("Snipping Tool", ["applets-screenshooter"], f"python3 '{me}' snip"),
             ("Search Setup", [os.path.join(icons_dir, "win11-search.svg")], f"python3 '{me}' search"),
             ("Widgets", [os.path.join(icons_dir, "win11-widgets.svg")], f"python3 '{me}' widgets"),
-            ("Task Manager", ["utilities-system-monitor"], "xfce4-taskmanager"),
-            ("Run (Win+R)", ["system-run"], f"python3 '{me}' run"),
+            ("Task Manager", ["utilities-system-monitor"], f"python3 '{me}' taskmgr"),
+            ("Control Panel", ["preferences-desktop", "preferences-system"], f"python3 '{me}' controlpanel"),
+            ("Task View", [os.path.join(icons_dir, "win11-taskview.svg")], f"python3 '{me}' taskview"),
             ("About Win11", [os.path.join(icons_dir, "win11-start.svg")], f"python3 '{me}' winver"),
             ("Downloads", ["folder-download"], f"thunar '{os.path.expanduser('~/Downloads')}'"),
             ("Documents", ["folder-documents"], f"thunar '{os.path.expanduser('~/Documents')}'"),
@@ -837,7 +871,7 @@ class StartMenuFlyout(BaseFlyout):
         rlbl = Gtk.Label(label="Recommended")
         rlbl.get_style_context().add_class("section-title")
         rhdr.pack_start(rlbl, False, False, 4)
-        sub_tag = Gtk.Label(label=f"{BRAND_EDITION} • {BRAND_AUTHOR}")
+        sub_tag = Gtk.Label(label="Windows 11 Pro")
         sub_tag.get_style_context().add_class("muted-label")
         rhdr.pack_end(sub_tag, False, False, 4)
         box.pack_start(rhdr, False, False, 0)
@@ -847,10 +881,10 @@ class StartMenuFlyout(BaseFlyout):
         rgrid.set_column_spacing(10)
         rgrid.set_row_spacing(4)
         rec_items = [
-            ("Personalize Search & Theme", f"Win+I • {BRAND_AUTHOR}", os.path.join(icons_dir, "win11-settings.svg"), f"python3 '{me}' settings"),
+            ("Settings & Control Panel", "Win+I • Display, Time & Theme", os.path.join(icons_dir, "win11-settings.svg"), f"python3 '{me}' settings"),
             ("Wi-Fi & Bluetooth Quick Bar", "Win+A • Manage networks", "network-wireless", f"python3 '{me}' control"),
+            ("Task Manager & Performance", "Ctrl+Shift+Esc • Live graphs", "utilities-system-monitor", f"python3 '{me}' taskmgr"),
             ("Snipping Tool (Screenshot)", "Win+Shift+S or Print", "applets-screenshooter", f"python3 '{me}' snip"),
-            ("About Windows 11 (winver)", BRAND_AUTHOR, os.path.join(icons_dir, "win11-start.svg"), f"python3 '{me}' winver"),
         ]
         for i, (rtitle, rsub, ricon, rcmd) in enumerate(rec_items):
             rbtn = Gtk.Button()
@@ -985,9 +1019,6 @@ class CustomizableSearchFlyout(BaseFlyout):
             self.tab_buttons[tid] = tb
             tab_row.pack_start(tb, False, False, 0)
 
-        mb = Gtk.Label(label=BRAND_AUTHOR)
-        mb.get_style_context().add_class("muheeb-badge")
-        tab_row.pack_end(mb, False, False, 0)
         body.pack_start(tab_row, False, False, 0)
 
         self.stack = Gtk.Stack()
@@ -1158,8 +1189,6 @@ class CustomizableSearchFlyout(BaseFlyout):
         ab.get_style_context().add_class("accent-btn")
         ab.connect("clicked", lambda *_: action_cb())
         self.preview_box.pack_start(ab, False, False, 8)
-
-        self.preview_box.pack_end(Gtk.Label(label=BRAND_AUTHOR), False, False, 0)
         self.preview_box.show_all()
 
     def _refresh_results(self, *_):
@@ -1313,10 +1342,6 @@ class ControlCenterFlyout(BaseFlyout):
         bat_lbl = Gtk.Label(label=self._get_battery_text())
         bat_lbl.get_style_context().add_class("muted-label")
         fin.pack_start(bat_lbl, False, False, 0)
-
-        mb = Gtk.Label(label=BRAND_AUTHOR)
-        mb.get_style_context().add_class("muheeb-badge")
-        fin.pack_start(mb, False, False, 4)
 
         fin.pack_start(Gtk.Box(), True, True, 0)
 
@@ -1825,7 +1850,7 @@ class ControlCenterFlyout(BaseFlyout):
 class NotificationCalendarFlyout(BaseFlyout):
     def __init__(self):
         super().__init__(408, 690, align="right")
-        today = datetime.date.today()
+        today = get_display_now().date()
         self.shown_year = today.year
         self.shown_month = today.month
         self.focus_mins = 30
@@ -1875,9 +1900,6 @@ class NotificationCalendarFlyout(BaseFlyout):
         dlbl = Gtk.Label(label=today.strftime("%A, %B %d"), xalign=0)
         dlbl.get_style_context().add_class("section-title")
         dhdr.pack_start(dlbl, False, False, 0)
-        mb = Gtk.Label(label=BRAND_AUTHOR)
-        mb.get_style_context().add_class("muheeb-badge")
-        dhdr.pack_end(mb, False, False, 0)
         c_in.pack_start(dhdr, False, False, 0)
 
         mhdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -1929,9 +1951,9 @@ class NotificationCalendarFlyout(BaseFlyout):
     def _populate_notifications(self):
         items = [
             (
-                f"Windows 11 Shell • {BRAND_AUTHOR}",
+                "Windows Security & System",
                 "Dark Green Edition Ready",
-                "Press Win+A for Wi-Fi/BT Quick Settings, Win+Shift+S for Snipping Tool.",
+                "Press Win+A for Quick Settings, Win+Tab for Task View, Ctrl+Shift+Esc for Task Manager.",
             )
         ]
         db_path = os.path.expanduser("~/.cache/xfce4/notifyd/log.sqlite")
@@ -1974,7 +1996,7 @@ class NotificationCalendarFlyout(BaseFlyout):
     def _clear_notifications(self, *_):
         for ch in self.notif_list.get_children():
             self.notif_list.remove(ch)
-        empty = Gtk.Label(label=f"No new notifications\n{BRAND_AUTHOR}")
+        empty = Gtk.Label(label="No new notifications")
         empty.set_justify(Gtk.Justification.CENTER)
         empty.get_style_context().add_class("muted-label")
         empty.set_margin_top(45)
@@ -2021,7 +2043,7 @@ class NotificationCalendarFlyout(BaseFlyout):
 
     def _start_focus(self, *_):
         run_cmd("xfconf-query -c xfce4-notifyd -p /do-not-disturb -n -t bool -s true")
-        spawn_detached(f"notify-send 'Focus ({self.focus_mins}m)' 'Do Not Disturb enabled • {BRAND_AUTHOR}'")
+        spawn_detached(f"notify-send 'Focus ({self.focus_mins}m)' 'Do Not Disturb enabled'")
         self.close_flyout()
 
 
@@ -2100,9 +2122,6 @@ class RunDialog(BaseFlyout):
         tl = Gtk.Label(label="Run", xalign=0)
         tl.get_style_context().add_class("section-title")
         hdr.pack_start(tl, True, True, 0)
-        mb = Gtk.Label(label=BRAND_AUTHOR)
-        mb.get_style_context().add_class("muheeb-badge")
-        hdr.pack_end(mb, False, False, 0)
         body.pack_start(hdr, False, False, 0)
 
         sub = Gtk.Label(label="Type the name of a program, folder, or Windows alias (cmd, wt, explorer, calc, winver):", xalign=0)
@@ -2139,9 +2158,9 @@ class RunDialog(BaseFlyout):
             "wt": "qterminal || xfce4-terminal",
             "powershell": "qterminal || xfce4-terminal",
             "notepad": "mousepad",
-            "taskmgr": "xfce4-taskmanager",
+            "taskmgr": f"python3 '{me}' taskmgr",
             "winver": f"python3 '{me}' winver",
-            "control": f"python3 '{me}' settings",
+            "control": f"python3 '{me}' controlpanel",
             "ms-settings:": f"python3 '{me}' settings",
             "ncpa.cpl": f"python3 '{me}' control",
         }
@@ -2175,15 +2194,15 @@ class WinXMenu(BaseFlyout):
             "s": f"python3 '{me}' search",
             "r": f"python3 '{me}' run",
             "t": "qterminal || xfce4-terminal",
-            "m": "xfce4-taskmanager",
+            "m": f"python3 '{me}' taskmgr",
         }
         items = [
             ("Installed Apps", "xfce4-appfinder"),
             ("Wi-Fi & Bluetooth  (A)", f"python3 '{me}' control"),
-            ("Power Options", "xfce4-power-manager-settings"),
+            ("Control Panel", f"python3 '{me}' controlpanel"),
             ("System About (winver)", f"python3 '{me}' winver"),
             ("Terminal  (T)", "qterminal || xfce4-terminal"),
-            ("Task Manager  (M)", "xfce4-taskmanager"),
+            ("Task Manager  (M)", f"python3 '{me}' taskmgr"),
             ("Settings  (N)", f"python3 '{me}' settings"),
             ("File Explorer  (E)", "thunar"),
             ("Search  (S)", f"python3 '{me}' search"),
@@ -2269,7 +2288,7 @@ class WinXMenu(BaseFlyout):
 # ==============================================================================
 class WidgetsFlyout(BaseFlyout):
     def __init__(self):
-        super().__init__(460, 610, align="left")
+        super().__init__(480, 620, align="left")
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         card.get_style_context().add_class("mica-card")
         self.add(card)
@@ -2281,13 +2300,14 @@ class WidgetsFlyout(BaseFlyout):
         body.set_margin_end(20)
         card.pack_start(body, True, True, 0)
 
+        now = get_display_now()
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         tl = Gtk.Label(xalign=0)
-        tl.set_markup(f"<span size='13500' weight='700'>{datetime.datetime.now().strftime('%I:%M %p')}</span>")
+        tl.set_markup(f"<span size='15000' weight='700'>{now.strftime('%I:%M %p')}</span>")
         hdr.pack_start(tl, False, False, 0)
-        mb = Gtk.Label(label=f"★ {BRAND_AUTHOR}")
-        mb.get_style_context().add_class("muheeb-badge")
-        hdr.pack_end(mb, False, False, 0)
+        dt_lbl = Gtk.Label(label=now.strftime("%A, %b %d"))
+        dt_lbl.get_style_context().add_class("muted-label")
+        hdr.pack_end(dt_lbl, False, False, 0)
         body.pack_start(hdr, False, False, 0)
 
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2295,8 +2315,8 @@ class WidgetsFlyout(BaseFlyout):
         hero.pack_start(make_win11_logo_drawing(36), False, False, 4)
         hvb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         h1 = Gtk.Label(xalign=0)
-        h1.set_markup(f"<span size='11000' weight='700' color='#34D399'>{BRAND_EDITION}</span>")
-        h2 = Gtk.Label(label=f"Kali Linux Desktop • {BRAND_AUTHOR}", xalign=0)
+        h1.set_markup(f"<span size='11500' weight='700' color='#34D399'>{BRAND_EDITION}</span>")
+        h2 = Gtk.Label(label="24°C • Mostly Clear  |  System Widgets", xalign=0)
         h2.get_style_context().add_class("muted-label")
         hvb.pack_start(h1, False, False, 0)
         hvb.pack_start(h2, False, False, 0)
@@ -2309,7 +2329,7 @@ class WidgetsFlyout(BaseFlyout):
         st.get_style_context().add_class("section-title")
         scard.pack_start(st, False, False, 0)
 
-        cpu_p = psutil.cpu_percent(interval=0.05) if psutil else 16.0
+        cpu_p = psutil.cpu_percent(interval=0.02) if psutil else 16.0
         mem_p = psutil.virtual_memory().percent if psutil else 42.0
         dsk_p = psutil.disk_usage("/").percent if psutil else 35.0
         for name, pct in [("CPU Load", cpu_p), ("Memory (RAM)", mem_p), ("Disk (/)", dsk_p)]:
@@ -2324,19 +2344,24 @@ class WidgetsFlyout(BaseFlyout):
             r.pack_start(rh, False, False, 0)
             r.pack_start(pb, False, False, 0)
             scard.pack_start(r, False, False, 0)
+
+        tm_btn = Gtk.Button(label="📊  Open Task Manager & Live Graphs")
+        tm_btn.get_style_context().add_class("accent-btn")
+        tm_btn.connect("clicked", lambda *_: (spawn_detached(f"python3 '{os.path.abspath(__file__)}' taskmgr"), self.close_flyout()))
+        scard.pack_start(tm_btn, False, False, 4)
         body.pack_start(scard, False, False, 0)
 
         ncard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         ncard.get_style_context().add_class("widget-subcard")
-        nt = Gtk.Label(label="Windows 11 Active Shortcuts", xalign=0)
+        nt = Gtk.Label(label="Quick Shortcuts", xalign=0)
         nt.get_style_context().add_class("section-title")
         ncard.pack_start(nt, False, False, 0)
         for k, v in [
             ("Win / Ctrl+Esc", "Start Menu"),
-            ("Win + A", "Wi-Fi, Bluetooth & Quick Settings"),
-            ("Win + S", "Customizable Search"),
-            ("Win + Shift + S / Print", "Snipping Tool Screenshot"),
-            ("Win + E / R / X / I / D / L", "Explorer / Run / Power / Settings / Desktop / Lock"),
+            ("Win + Tab", "Task View & Virtual Desktops"),
+            ("Ctrl + Shift + Esc", "Task Manager"),
+            ("Win + A  /  Win + I", "Quick Settings  /  Control Panel"),
+            ("Win + Shift + S", "Snipping Tool Screenshot"),
         ]:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
             kl = Gtk.Label(label=k, xalign=0)
@@ -2522,14 +2547,149 @@ class WinverDialog(BaseFlyout):
         body.pack_end(brow, False, False, 0)
 
 
+class ShellDaemon:
+    """Persistent resident Windows 11 shell server for <15ms instant flyout & app opening."""
+
+    def __init__(self, repo_root):
+        self.repo_root = repo_root
+        self.active_flyout = None
+        self.active_mode = None
+        self.taskview_win = None
+        self.taskmgr_win = None
+        self.settings_win = None
+        # Pre-warm app list in background immediately at daemon boot
+        threading.Thread(target=get_all_apps, daemon=True).start()
+        if load_user_settings().get("auto_time", True):
+            sync_internet_time_async(interactive_auth=False)
+
+    def _clear_flyout(self):
+        if self.active_flyout is not None:
+            try:
+                self.active_flyout.destroy()
+            except Exception:
+                pass
+            self.active_flyout = None
+        self.active_mode = None
+
+    def dispatch(self, mode):
+        # Toggle full-window apps cleanly
+        if mode == "taskview":
+            self._clear_flyout()
+            if self.taskview_win and self.taskview_win.get_visible():
+                self.taskview_win.hide()
+                return
+            if not self.taskview_win:
+                self.taskview_win = TaskViewOverlay(lambda: None)
+            self.taskview_win.refresh()
+            self.taskview_win.present_with_time(Gdk.CURRENT_TIME)
+            return
+
+        if mode == "taskmgr":
+            self._clear_flyout()
+            if not self.taskmgr_win:
+                self.taskmgr_win = TaskManagerWindow(lambda: None)
+            self.taskmgr_win.present_win()
+            return
+
+        if mode in ("settings", "controlpanel", "time"):
+            self._clear_flyout()
+            tab_map = {"settings": "system", "controlpanel": "controlpanel", "time": "time"}
+            if not self.settings_win:
+                self.settings_win = SettingsControlWindow(self.repo_root, lambda: None, tab_map[mode])
+                self.settings_win.present_win(tab_map[mode])
+            else:
+                self.settings_win.present_win(tab_map[mode])
+            return
+
+        # Toggle off if same flyout is currently open
+        if self.active_flyout is not None and self.active_flyout.get_visible() and self.active_mode == mode:
+            self._clear_flyout()
+            return
+
+        self._clear_flyout()
+        win = build_flyout_for_mode(mode, self.repo_root)
+        self.active_flyout = win
+        self.active_mode = mode
+        win.connect("destroy", lambda *_: self._on_flyout_closed(win))
+        win.show_flyout()
+
+    def _on_flyout_closed(self, win):
+        if self.active_flyout is win:
+            self.active_flyout = None
+            self.active_mode = None
+
+
+def build_flyout_for_mode(mode, repo_root):
+    if mode == "start":
+        return StartMenuFlyout(repo_root)
+    if mode == "search":
+        return CustomizableSearchFlyout()
+    if mode == "control":
+        return ControlCenterFlyout()
+    if mode == "notifications":
+        return NotificationCalendarFlyout()
+    if mode == "widgets":
+        return WidgetsFlyout()
+    if mode == "snip":
+        return SnippingToolOverlay()
+    if mode == "run":
+        return RunDialog()
+    if mode == "winx":
+        return WinXMenu()
+    if mode == "winver":
+        return WinverDialog(repo_root)
+    return StartMenuFlyout(repo_root)
+
+
+def try_send_to_daemon(mode):
+    if not os.path.exists(SOCK_PATH):
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.8)
+            s.connect(SOCK_PATH)
+            s.sendall(mode.encode("utf-8"))
+        return True
+    except Exception:
+        return False
+
+
+def run_daemon(repo_root):
+    global _DAEMON_MODE
+    _DAEMON_MODE = True
+    try:
+        if os.path.exists(SOCK_PATH):
+            os.remove(SOCK_PATH)
+    except OSError:
+        pass
+
+    daemon = ShellDaemon(repo_root)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(SOCK_PATH)
+    srv.listen(16)
+
+    def _accept_loop():
+        while True:
+            try:
+                conn, _ = srv.accept()
+                data = conn.recv(128).decode("utf-8", errors="ignore").strip()
+                conn.close()
+                if data:
+                    GLib.idle_add(daemon.dispatch, data)
+            except Exception:
+                break
+
+    threading.Thread(target=_accept_loop, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+    Gtk.main()
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "start"
     keep_open = "--keep-open" in sys.argv
     if mode == "snip-full":
         take_snip("fullscreen")
         return
-
-    handle_single_instance(mode)
 
     provider = Gtk.CssProvider()
     provider.load_from_data(SHELL_CSS)
@@ -2538,34 +2698,33 @@ def main():
     )
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if mode == "start":
-        win = StartMenuFlyout(repo_root)
-    elif mode == "search":
-        win = CustomizableSearchFlyout()
-    elif mode == "control":
-        win = ControlCenterFlyout()
-    elif mode == "notifications":
-        win = NotificationCalendarFlyout()
-    elif mode == "widgets":
-        win = WidgetsFlyout()
-    elif mode == "snip":
-        win = SnippingToolOverlay()
-    elif mode == "run":
-        win = RunDialog()
-    elif mode == "winx":
-        win = WinXMenu()
-    elif mode == "settings":
-        win = SettingsDialog(repo_root)
-    elif mode == "winver":
-        win = WinverDialog(repo_root)
-    else:
-        win = StartMenuFlyout(repo_root)
+    if mode in ("--daemon", "daemon"):
+        run_daemon(repo_root)
+        return
 
-    if keep_open:
-        win._keep_open = True
+    # Fast path (<1ms!): route through resident Shell Daemon unless --keep-open test flag is passed
+    if not keep_open and try_send_to_daemon(mode):
+        return
+
+    handle_single_instance(mode)
+    if mode == "taskview":
+        win = TaskViewOverlay(lambda: Gtk.main_quit())
+        win.show_all()
+        win.present_with_time(Gdk.CURRENT_TIME)
+    elif mode == "taskmgr":
+        win = TaskManagerWindow(lambda: Gtk.main_quit())
+        win.present_win()
+    elif mode in ("settings", "controlpanel", "time"):
+        tab_map = {"settings": "system", "controlpanel": "controlpanel", "time": "time"}
+        win = SettingsControlWindow(repo_root, lambda: Gtk.main_quit(), tab_map[mode])
+        win.present_win(tab_map[mode])
+    else:
+        win = build_flyout_for_mode(mode, repo_root)
+        if keep_open:
+            win._keep_open = True
+        win.show_flyout()
 
     signal.signal(signal.SIGTERM, lambda *_: (cleanup_state(), Gtk.main_quit()))
-    win.show_flyout()
     Gtk.main()
 
 

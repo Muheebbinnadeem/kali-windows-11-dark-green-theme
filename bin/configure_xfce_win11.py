@@ -151,8 +151,8 @@ def configure_all_win11_shortcuts(shell_py):
         "<Super>Print": f"python3 '{shell_py}' snip-full",        # Win + PrtScn -> Instant Fullscreen Screenshot
         "<Super>l": "xflock4",                                    # Win + L -> Lock Screen
         "<Super>v": "xfce4-popup-clipman",                        # Win + V -> Clipboard History
-        "<Super>Tab": "rofi -show window -theme-str 'window {background-color: #111C17; border: 1px solid #34D399; border-radius: 10px; width: 50%;}'",
-        "<Primary><Shift>Escape": "xfce4-taskmanager",            # Ctrl + Shift + Esc -> Task Manager
+        "<Super>Tab": f"python3 '{shell_py}' taskview",             # Win + Tab -> Native Windows 11 Task View
+        "<Primary><Shift>Escape": f"python3 '{shell_py}' taskmgr", # Ctrl + Shift + Esc -> Win11 Task Manager
         "<Super>pause": f"python3 '{shell_py}' winver",           # Win + Pause -> About Windows
     }
     for key_combo, cmd in shortcuts.items():
@@ -248,33 +248,37 @@ def main():
         "back:1,forward:1,open-parent:1,reload:1,open-home:1,new-tab:1,location-bar:1,search:1,view-as-icons:1,view-as-detailed-list:1,toggle-split-view:1,menu:1",
     )
 
-    muheeb_dir = os.path.join(install_dir, "Made-by-Muheeb")
-    os.makedirs(muheeb_dir, exist_ok=True)
     bm_file = os.path.expanduser("~/.config/gtk-3.0/bookmarks")
-    existing_bm = []
     if os.path.isfile(bm_file):
-        existing_bm = [
+        clean_bm = [
             ln.strip() for ln in open(bm_file, encoding="utf-8").read().splitlines()
             if ln.strip() and "Made-by-Muheeb" not in ln
         ]
-    existing_bm.insert(0, "file://" + muheeb_dir.replace(" ", "%20") + " ★ Made by Muheeb")
-    with open(bm_file, "w", encoding="utf-8") as f:
-        f.write("\n".join(existing_bm) + "\n")
+        with open(bm_file, "w", encoding="utf-8") as f:
+            f.write("\n".join(clean_bm) + ("\n" if clean_bm else ""))
 
     # 4. Notifications & Complete Windows 11 Shortcut Suite
     xfset("xfce4-notifyd", "/notify-location", "uint", "3")
     configure_all_win11_shortcuts(shell_py)
 
-    # 5. Launch Native Windows 11 Dock Taskbar (setsid-detached, kill old instance safely by PID file)
+    # 5. Start Instant Shell Daemon + Native Windows 11 Dock Taskbar
     sh("pkill -x xfce4-panel")
-    pid_file = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/win11-{os.getuid()}"), "win11_taskbar.pid")
-    if os.path.isfile(pid_file):
-        try:
-            old_pid = int(open(pid_file).read().strip())
-            os.kill(old_pid, 15)
-        except Exception:
-            pass
-    sh("pkill -f '[w]in11_taskbar.py'")
+    for pfile_name, pat in (("win11_taskbar.pid", "[w]in11_taskbar.py"), ("win11_shell_daemon.pid", "[w]in11_shell.py --daemon")):
+        pf = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/win11-{os.getuid()}"), pfile_name)
+        if os.path.isfile(pf):
+            try:
+                os.kill(int(open(pf).read().strip()), 15)
+            except Exception:
+                pass
+        sh(f"pkill -f '{pat}'")
+
+    subprocess.Popen(
+        ["python3", shell_py, "--daemon"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
     taskbar_py = os.path.join(install_dir, "shell", "win11_taskbar.py")
     subprocess.Popen(
         ["python3", taskbar_py],
@@ -285,7 +289,7 @@ def main():
     )
     sh("xfdesktop --reload")
     sh("thunar -q")
-    print("Configured Permanent 125% Windows 11 Dark Green Desktop with Native Win11 Dock Taskbar (Made by Muheeb).")
+    print("Configured Permanent 125% Windows 11 Dark Green Desktop (Daemon + Taskbar + TaskView + TaskMgr).")
 
 
 if __name__ == "__main__":

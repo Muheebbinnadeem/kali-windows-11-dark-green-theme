@@ -49,9 +49,11 @@ if [ -f "$WALL_DARK" ]; then
     done
 fi
 
-# 4. Replace xfce4-panel with Native Windows 11 Dock Taskbar on every boot/login
+# 4. Start Resident Win11 Shell Daemon + Native Taskbar on every boot/login
 pkill -x xfce4-panel >/dev/null 2>&1 || true
+pkill -f '[w]in11_shell.py --daemon' >/dev/null 2>&1 || true
 pkill -f '[w]in11_taskbar.py' >/dev/null 2>&1 || true
+setsid -f python3 "$INSTALL_DIR/shell/win11_shell.py" --daemon >/dev/null 2>&1 < /dev/null
 setsid -f python3 "$INSTALL_DIR/shell/win11_taskbar.py" >/dev/null 2>&1 < /dev/null
 
 # 5. Ensure Windows Key solo tap triggers <Primary>Escape -> Windows 11 Start Menu
