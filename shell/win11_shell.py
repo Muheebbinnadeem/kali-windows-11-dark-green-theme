@@ -20,6 +20,7 @@ import datetime
 import getpass
 import hashlib
 import json
+import math
 import operator
 import os
 import re
@@ -53,6 +54,7 @@ from win11_apps import (
     TaskViewOverlay,
     sync_internet_time_async,
 )
+from win11_theme import apply_accent_theme, get_theme, get_theme_name, theme_css
 
 BRAND_AUTHOR = "Muheeb Bin Nadeem"
 BRAND_EDITION = "Windows 11 Pro • Dark Green Edition"
@@ -3026,6 +3028,196 @@ class ClipboardFlyout(BaseFlyout):
         GLib.timeout_add(130, lambda: (paste_into_previous_window(), False)[1])
 
 
+class PowerSignOutOverlay(Gtk.Window):
+    """Authentic Windows 11 Full-Screen Sign-Out, Lock, Restart & Shut Down Overlay with spinner."""
+
+    def __init__(self, on_close=None):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.on_close = on_close
+        self.set_title("Windows 11 Power")
+        self.set_decorated(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_app_paintable(True)
+        self._busy = False
+        self._angle = 0.0
+        self._spin_id = None
+
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
+
+        mx, my, mw, mh = get_primary_geometry()
+        self.set_default_size(mw, mh)
+        self.set_size_request(mw, mh)
+        self.move(mx, my)
+
+        self.connect("draw", self._draw_backdrop)
+        self.connect("key-press-event", self._on_key)
+        self.connect("delete-event", lambda *_: (self._finish(), True)[1])
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.add(self.stack)
+
+        # Page 1: Windows 11 Lock / Sign-Out / Power Selection
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        main_box.set_halign(Gtk.Align.CENTER)
+        main_box.set_valign(Gtk.Align.CENTER)
+
+        now = get_display_now()
+        clk = Gtk.Label()
+        clk.set_markup(
+            f"<span size='44000' weight='700' color='#FFFFFF'>{now.strftime('%I:%M').lstrip('0')}</span>\n"
+            f"<span size='14000' color='#D1FAE5'>{now.strftime('%A, %B %d')}</span>"
+        )
+        clk.set_justify(Gtk.Justification.CENTER)
+        main_box.pack_start(clk, False, False, 6)
+
+        user_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        user_card.get_style_context().add_class("mica-card")
+        user_card.set_size_request(560, -1)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        inner.set_margin_top(26)
+        inner.set_margin_bottom(24)
+        inner.set_margin_start(28)
+        inner.set_margin_end(28)
+        user_card.pack_start(inner, True, True, 0)
+
+        uname = getpass.getuser()
+        avatar = Gtk.DrawingArea()
+        avatar.set_size_request(82, 82)
+        avatar.set_halign(Gtk.Align.CENTER)
+        def _draw_av(_, ctx):
+            t = get_theme()
+            r, g, b = t["accent_f"]
+            ctx.arc(41, 41, 38, 0, 6.283)
+            ctx.set_source_rgba(r, g, b, 0.25)
+            ctx.fill_preserve()
+            ctx.set_line_width(2.2)
+            ctx.set_source_rgba(r, g, b, 0.90)
+            ctx.stroke()
+            ctx.set_source_rgba(0.96, 0.99, 0.98, 0.96)
+            ctx.arc(41, 31, 12, 0, 6.283)
+            ctx.fill()
+            ctx.arc(41, 66, 20, 3.65, 5.77)
+            ctx.fill()
+            return False
+        avatar.connect("draw", _draw_av)
+        inner.pack_start(avatar, False, False, 0)
+
+        ulbl = Gtk.Label()
+        ulbl.set_markup(
+            f"<span size='16500' weight='700' color='#FFFFFF'>{GLib.markup_escape_text(uname)}</span>\n"
+            f"<span size='9800' color='#9EB3A8'>Windows 11 Pro  •  {GLib.markup_escape_text(get_theme()['name'])} Edition</span>"
+        )
+        ulbl.set_justify(Gtk.Justification.CENTER)
+        inner.pack_start(ulbl, False, False, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        actions = [
+            ("🔒\nLock", "Locking screen...", "xflock4 || dm-tool lock", False),
+            ("🚪\nSign out", "Signing out...", "xfce4-session-logout --logout --fast || xfce4-session-logout --logout", True),
+            ("🌙\nSleep", "Going to sleep...", "systemctl suspend", True),
+            ("🔄\nRestart", "Restarting...", "systemctl reboot || reboot", True),
+            ("⏻\nShut down", "Shutting down...", "systemctl poweroff || poweroff", True),
+        ]
+        for lbl, msg, cmd, show_spin in actions:
+            b = Gtk.Button(label=lbl)
+            b.set_size_request(94, 72)
+            b.get_style_context().add_class("qs-tile")
+            b.connect("clicked", lambda _, m=msg, c=cmd, sp=show_spin: self._trigger(m, c, sp))
+            row.pack_start(b, True, True, 0)
+        inner.pack_start(row, False, False, 4)
+
+        cancel_b = Gtk.Button(label="Cancel  (Esc)")
+        cancel_b.set_halign(Gtk.Align.CENTER)
+        cancel_b.set_size_request(140, 36)
+        cancel_b.get_style_context().add_class("pill-btn")
+        cancel_b.connect("clicked", lambda *_: self._finish())
+        inner.pack_start(cancel_b, False, False, 2)
+
+        main_box.pack_start(user_card, False, False, 0)
+        self.stack.add_named(main_box, "menu")
+
+        # Page 2: Windows 11 Animated Spinner ("Signing out..." / "Shutting down...")
+        spin_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        spin_box.set_halign(Gtk.Align.CENTER)
+        spin_box.set_valign(Gtk.Align.CENTER)
+        self.spinner_area = Gtk.DrawingArea()
+        self.spinner_area.set_size_request(64, 64)
+        self.spinner_area.connect("draw", self._draw_spinner)
+        spin_box.pack_start(self.spinner_area, False, False, 0)
+        self.spin_lbl = Gtk.Label()
+        self.spin_lbl.set_markup("<span size='16000' weight='600' color='#FFFFFF'>Signing out...</span>")
+        spin_box.pack_start(self.spin_lbl, False, False, 0)
+        self.stack.add_named(spin_box, "spinner")
+
+    def _draw_backdrop(self, _, ctx):
+        t = get_theme()
+        r, g, b, _ = t["bar_bg"]
+        ctx.set_operator(cairo.OPERATOR_SOURCE)
+        ctx.set_source_rgba(r * 0.85, g * 0.85, b * 0.85, 0.90)
+        ctx.paint()
+        ctx.set_operator(cairo.OPERATOR_OVER)
+        return False
+
+    def _draw_spinner(self, _, ctx):
+        cx, cy = 32.0, 32.0
+        r, g, b = get_theme()["accent_f"]
+        for i in range(6):
+            ang = self._angle - i * 0.48
+            x = cx + 22.0 * math.cos(ang)
+            y = cy + 22.0 * math.sin(ang)
+            alpha = max(0.15, 1.0 - i * 0.15)
+            ctx.set_source_rgba(r, g, b, alpha)
+            ctx.arc(x, y, 3.6 - i * 0.25, 0, 6.283)
+            ctx.fill()
+        return False
+
+    def _tick_spin(self):
+        self._angle += 0.22
+        self.spinner_area.queue_draw()
+        return self._busy
+
+    def _trigger(self, msg, cmd, show_spin):
+        if self._busy:
+            return
+        if not show_spin:
+            self._finish()
+            spawn_detached(cmd)
+            return
+        self._busy = True
+        self.spin_lbl.set_markup(f"<span size='17000' weight='600' color='#FFFFFF'>{GLib.markup_escape_text(msg)}</span>")
+        self.stack.set_visible_child_name("spinner")
+        self._spin_id = GLib.timeout_add(32, self._tick_spin)
+        GLib.timeout_add(850, lambda: (spawn_detached(cmd), self._finish(), False)[2])
+
+    def _on_key(self, _, ev):
+        if ev.keyval == Gdk.KEY_Escape and not self._busy:
+            self._finish()
+            return True
+        return False
+
+    def _finish(self):
+        self._busy = False
+        if self._spin_id:
+            GLib.source_remove(self._spin_id)
+            self._spin_id = None
+        self.hide()
+        if self.on_close:
+            self.on_close()
+
+    def present_win(self):
+        self._busy = False
+        self.show_all()
+        self.stack.set_visible_child_name("menu")
+        self.present_with_time(Gdk.CURRENT_TIME)
+
+
 class ShellDaemon:
     """Persistent resident Windows 11 shell server for <15ms instant flyout & app opening."""
 
@@ -3037,6 +3229,7 @@ class ShellDaemon:
         self.taskmgr_win = None
         self.settings_win = None
         self.installer_win = None
+        self.power_win = None
         self._last_clip_hash = ""
         self._clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         self._clipboard.connect("owner-change", lambda *_: self._poll_clipboard())
@@ -3108,6 +3301,13 @@ class ShellDaemon:
             if not self.installer_win:
                 self.installer_win = AppInstallerWindow(lambda: None)
             self.installer_win.present_win()
+            return
+
+        if mode == "power":
+            self._clear_flyout()
+            if not self.power_win:
+                self.power_win = PowerSignOutOverlay(lambda: None)
+            self.power_win.present_win()
             return
 
         if mode == "voice":
@@ -3215,7 +3415,7 @@ def main():
         return
 
     provider = Gtk.CssProvider()
-    provider.load_from_data(SHELL_CSS)
+    provider.load_from_data(theme_css(SHELL_CSS))
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
@@ -3239,6 +3439,9 @@ def main():
         win.present_win()
     elif mode == "installapp":
         win = AppInstallerWindow(lambda: Gtk.main_quit())
+        win.present_win()
+    elif mode == "power":
+        win = PowerSignOutOverlay(lambda: Gtk.main_quit())
         win.present_win()
     elif mode in ("settings", "controlpanel", "time"):
         tab_map = {"settings": "system", "controlpanel": "controlpanel", "time": "time"}

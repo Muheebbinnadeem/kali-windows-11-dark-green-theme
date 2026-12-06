@@ -78,9 +78,8 @@ cp -a "$REPO_DIR/wallpapers" "$INSTALL_DIR/"
 cp -a "$REPO_DIR/config" "$INSTALL_DIR/"
 chmod +x "$INSTALL_DIR/shell/"*.py "$INSTALL_DIR/bin/"*
 
-# 5. Render GTK3 & GTK4 CSS with Explorer 'Made by Muheeb' vector badge path
-BADGE_PATH="$INSTALL_DIR/assets/badges/explorer-muheeb-dark.svg"
-sed "s|__EXPLORER_BADGE__|$BADGE_PATH|g" "$REPO_DIR/config/gtk-3.0/win11-muheeb.css.tpl" > "$HOME/.config/gtk-3.0/gtk.css"
+# 5. Render GTK3 CSS (transparent desktop selection + active theme color)
+python3 -c "import sys; sys.path.insert(0, '$INSTALL_DIR/shell'); from win11_theme import render_user_gtk_css; render_user_gtk_css('$INSTALL_DIR')"
 
 # 6. Merge Windows 11 'Made by Muheeb' Context Menu Actions into Thunar uca.xml safely
 python3 - <<'PY'
@@ -180,6 +179,12 @@ if command -v timedatectl >/dev/null 2>&1; then
         [ -n "$AUTO_TZ" ] && sudo timedatectl set-timezone "$AUTO_TZ" >/dev/null 2>&1 || true
         sudo timedatectl set-ntp true >/dev/null 2>&1 || true
     fi
+fi
+
+# 7c. Configure Windows 11 Login Screen (LightDM) if sudo is available
+if [ -f /etc/lightdm/lightdm-gtk-greeter.conf ] && sudo -n true 2>/dev/null; then
+    echo "[*] Applying Windows 11 Login Screen (LightDM)..."
+    sudo bash "$INSTALL_DIR/bin/apply_win11_login.sh" "$INSTALL_DIR" >/dev/null 2>&1 || true
 fi
 
 # 8. Apply XFCE4 Panel, XFWM4, Wallpaper, Shortcuts & Explorer Configuration

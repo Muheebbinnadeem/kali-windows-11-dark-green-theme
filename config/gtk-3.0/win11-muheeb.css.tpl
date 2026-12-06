@@ -1,19 +1,39 @@
 /* ==========================================================================
-   Windows 11 Pro (Dark Green Mica Edition)
-   Clean Authentic Windows 11 Styling for Explorer & Notifications
+   Windows 11 Pro (Multi-Accent Mica Edition: Green / Blue / Red / Black)
+   Clean Authentic Windows 11 Styling for Explorer, Transparent Selection & Menus
    ========================================================================== */
 
-/* --- 1. THUNAR FILE EXPLORER — CLEAN WINDOWS 11 EXPLORER (DARK GREEN) --- */
+/* --- 1. TRANSPARENT WINDOWS 11 DESKTOP & EXPLORER RUBBERBAND SELECTION --- */
+rubberband,
+.rubberband,
+XfdesktopIconView.rubberband,
+XfdesktopIconView.view.rubberband,
+XfdesktopIconView.view .rubberband,
+window.thunar rubberband,
+window.thunar .rubberband,
+.content-view rubberband,
+.content-view .rubberband,
+treeview.view.rubberband,
+treeview.view rubberband,
+iconview.view.rubberband,
+flowbox rubberband {
+    background-color: rgba(__ACCENT_RGB__, 0.14);
+    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.78);
+    border-radius: 3px;
+    box-shadow: none;
+}
+
+/* --- 2. THUNAR FILE EXPLORER — CLEAN WINDOWS 11 EXPLORER --- */
 window.thunar {
-    background-color: #0E1713;
-    color: #ECFDF5;
+    background-color: __THUNAR_BG__;
+    color: __TEXT__;
     font-size: 10.5pt;
 }
 
 window.thunar toolbar,
 window.thunar #location-toolbar {
-    background-color: #13201A;
-    border-bottom: 1px solid rgba(52, 211, 153, 0.16);
+    background-color: __THUNAR_BAR__;
+    border-bottom: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.16);
     padding: 6px 10px;
     min-height: 46px;
 }
@@ -25,103 +45,103 @@ window.thunar toolbar button {
     margin: 0 3px;
     background: transparent;
     border: 1px solid transparent;
-    color: #D1FAE5;
+    color: __TEXT__;
 }
 
 window.thunar toolbar button:hover {
-    background-color: rgba(52, 211, 153, 0.15);
-    border-color: rgba(52, 211, 153, 0.25);
+    background-color: rgba(__ACCENT_BRIGHT_RGB__, 0.15);
+    border-color: rgba(__ACCENT_BRIGHT_RGB__, 0.26);
 }
 
 window.thunar toolbar entry {
-    background-color: #1A2B23;
-    border: 1px solid rgba(52, 211, 153, 0.24);
-    border-bottom: 2px solid #059669;
+    background-color: __MENU_BG__;
+    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.24);
+    border-bottom: 2px solid __ACCENT_DARK__;
     border-radius: 6px;
     min-height: 34px;
     padding: 0 14px;
     margin: 0 8px;
-    color: #ECFDF5;
-    caret-color: #34D399;
+    color: __TEXT__;
+    caret-color: __ACCENT_BRIGHT__;
 }
 
 window.thunar toolbar entry:focus {
-    background-color: #0F1A15;
-    border-color: rgba(52, 211, 153, 0.45);
-    border-bottom: 2px solid #34D399;
+    background-color: __THUNAR_BG__;
+    border-color: rgba(__ACCENT_BRIGHT_RGB__, 0.45);
+    border-bottom: 2px solid __ACCENT_BRIGHT__;
 }
 
 window.thunar scrolledwindow.sidebar,
 window.thunar .sidebar {
-    background-color: #101B16;
-    border-right: 1px solid rgba(52, 211, 153, 0.14);
+    background-color: __THUNAR_SIDE__;
+    border-right: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.14);
 }
 
 window.thunar .sidebar treeview.view {
     background-color: transparent;
-    color: #E2F1EA;
+    color: __TEXT__;
     padding: 6px 8px;
 }
 
 window.thunar .sidebar treeview.view:hover {
-    background-color: rgba(52, 211, 153, 0.10);
+    background-color: rgba(__ACCENT_BRIGHT_RGB__, 0.10);
     border-radius: 6px;
 }
 
 window.thunar .sidebar treeview.view:selected {
-    background-color: rgba(5, 150, 105, 0.30);
+    background-color: rgba(__ACCENT_DARK_RGB__, 0.30);
     color: #FFFFFF;
-    border-left: 3px solid #34D399;
+    border-left: 3px solid __ACCENT_BRIGHT__;
 }
 
 window.thunar scrolledwindow.standard-view,
 window.thunar .standard-view,
 window.thunar exo-icon-view.view,
 window.thunar treeview.view {
-    background-color: #0D1511;
-    color: #ECFDF5;
+    background-color: __THUNAR_VIEW__;
+    color: __TEXT__;
 }
 
 window.thunar exo-icon-view.view:selected,
 window.thunar .standard-view *:selected {
-    background-color: rgba(16, 185, 129, 0.25);
-    border: 1px solid #34D399;
+    background-color: rgba(__ACCENT_RGB__, 0.24);
+    border: 1px solid __ACCENT_BRIGHT__;
     border-radius: 6px;
     color: #FFFFFF;
 }
 
 window.thunar statusbar {
-    background-color: #121E18;
-    border-top: 1px solid rgba(52, 211, 153, 0.16);
-    color: #A7C4B6;
+    background-color: __THUNAR_BAR__;
+    border-top: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.16);
+    color: __MUTED__;
     min-height: 36px;
     padding: 3px 12px;
 }
 
-/* --- 2. WINDOWS 11 TOAST NOTIFICATIONS --- */
+/* --- 3. WINDOWS 11 TOAST NOTIFICATIONS --- */
 #XfceNotifyWindow {
-    background-color: rgba(15, 25, 20, 0.97);
-    border: 1px solid rgba(52, 211, 153, 0.36);
+    background-color: __MENU_BG__;
+    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.38);
     border-radius: 10px;
-    color: #ECFDF5;
+    color: __TEXT__;
 }
 
 #XfceNotifyWindow label#summary {
     font-weight: 700;
-    color: #34D399;
+    color: __ACCENT_BRIGHT__;
 }
 
-/* --- 3. DESKTOP ICON LABELS --- */
+/* --- 4. DESKTOP ICON LABELS --- */
 XfdesktopIconView.view {
     background: transparent;
-    color: #ECFDF5;
+    color: __TEXT__;
     border-radius: 6px;
 }
 
 XfdesktopIconView.view:active,
 XfdesktopIconView.view:selected {
-    background-color: rgba(16, 185, 129, 0.26);
-    border: 1px solid rgba(52, 211, 153, 0.52);
+    background-color: rgba(__ACCENT_RGB__, 0.22);
+    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.52);
     border-radius: 6px;
 }
 
@@ -129,15 +149,15 @@ XfdesktopIconView.view .label {
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.94);
 }
 
-/* --- 4. CONTEXT MENUS --- */
+/* --- 5. CONTEXT MENUS --- */
 menu,
 .menu,
 .context-menu {
-    background-color: #14221C;
-    border: 1px solid rgba(52, 211, 153, 0.26);
+    background-color: __MENU_BG__;
+    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.26);
     border-radius: 8px;
     padding: 6px;
-    color: #ECFDF5;
+    color: __TEXT__;
 }
 
 menuitem {
@@ -146,6 +166,6 @@ menuitem {
 }
 
 menuitem:hover {
-    background-color: rgba(16, 185, 129, 0.25);
+    background-color: rgba(__ACCENT_RGB__, 0.25);
     color: #FFFFFF;
 }

@@ -44,6 +44,10 @@ fi
 [ -f "$BACKUP_DIR/Thunar/uca.xml" ] && cp -f "$BACKUP_DIR/Thunar/uca.xml" "$HOME/.config/Thunar/uca.xml"
 rm -f "$HOME/Desktop/Win11-Made-by-Muheeb.desktop" "$HOME/Desktop/Install-Apps.desktop" "$HOME/Desktop/About-Info.desktop" "$HOME/.local/bin/winver" "$HOME/.local/bin/win11-muheeb"
 
+if [ -f /etc/lightdm/lightdm-gtk-greeter.conf.win11-bak ] && sudo -n true 2>/dev/null; then
+    sudo cp -f /etc/lightdm/lightdm-gtk-greeter.conf.win11-bak /etc/lightdm/lightdm-gtk-greeter.conf 2>/dev/null || true
+fi
+
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
     if [ -f "$rc" ]; then
         sed -i '/# WIN11_MUHEEB_BANNER/,+5d' "$rc" 2>/dev/null || true

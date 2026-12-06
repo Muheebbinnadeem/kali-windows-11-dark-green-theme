@@ -34,6 +34,8 @@ try:
 except ImportError:
     psutil = None
 
+from win11_theme import apply_accent_theme, get_theme, get_theme_name, theme_css
+
 # +1 Notch Larger Windows 11 Taskbar Metrics
 BAR_HEIGHT = 66
 SLOT_W = 56
@@ -944,18 +946,21 @@ class LangTrayButton(HoverCanvas):
 class QuickSettingsPill(HoverCanvas):
     def __init__(self):
         super().__init__(
-            118,
+            126,
             SLOT_H,
             tooltip="Quick Settings (Win+A)",
             on_click=lambda *_: trigger_shell("control"),
             on_scroll=self._on_wheel,
         )
         self.wifi_on = True
+        self.wifi_connected = False
+        self.eth_connected = False
         self.muted = False
         self.vol = 70
         self.pct = 85
         self.plugged = False
-        self.ssid = "Wi-Fi"
+        self.bat_status = "Unknown"
+        self.ssid = "Not connected"
         self.refresh_status_async()
 
     def _on_wheel(self, _, event):
@@ -972,7 +977,22 @@ class QuickSettingsPill(HoverCanvas):
     def refresh_status_async(self):
         def _worker():
             wifi_on = "enabled" in run_short("nmcli radio wifi").lower()
-            ssid = run_short("nmcli -t -f active,ssid dev wifi list --rescan no | grep '^yes:' | cut -d: -f2") or ("Wi-Fi" if wifi_on else "Off")
+            dev_out = run_short("nmcli -t -f TYPE,STATE,CONNECTION dev status")
+            wifi_connected = False
+            eth_connected = False
+            ssid = "Not connected" if wifi_on else "Wi-Fi Off"
+            for ln in dev_out.splitlines():
+                parts = ln.split(":", 2)
+                if len(parts) == 3:
+                    dtype, state, conn = parts
+                    if dtype == "wifi" and state == "connected":
+                        wifi_connected = True
+                        ssid = conn or "Wi-Fi Connected"
+                    elif dtype == "ethernet" and state == "connected":
+                        eth_connected = True
+                        if not wifi_connected:
+                            ssid = conn or "Ethernet Connected"
+
             muted = "yes" in run_short("pactl get-sink-mute @DEFAULT_SINK@").lower()
             vol_out = run_short("pactl get-sink-volume @DEFAULT_SINK@")
             vol = self.vol
@@ -983,17 +1003,44 @@ class QuickSettingsPill(HoverCanvas):
                         break
                     except ValueError:
                         pass
-            pct, plugged = self.pct, self.plugged
-            if psutil and hasattr(psutil, "sensors_battery"):
-                b = psutil.sensors_battery()
-                if b:
-                    pct, plugged = int(b.percent), bool(b.power_plugged)
+
+            pct, plugged, bat_status = self.pct, self.plugged, self.bat_status
+            try:
+                ps_root = "/sys/class/power_supply"
+                if os.path.isdir(ps_root):
+                    ac_online = False
+                    for name in os.listdir(ps_root):
+                        p = os.path.join(ps_root, name)
+                        ptype = open(os.path.join(p, "type")).read().strip() if os.path.isfile(os.path.join(p, "type")) else ""
+                        if ptype == "Mains":
+                            if os.path.isfile(os.path.join(p, "online")) and open(os.path.join(p, "online")).read().strip() == "1":
+                                ac_online = True
+                        elif ptype == "Battery":
+                            if os.path.isfile(os.path.join(p, "capacity")):
+                                pct = int(open(os.path.join(p, "capacity")).read().strip())
+                            if os.path.isfile(os.path.join(p, "status")):
+                                bat_status = open(os.path.join(p, "status")).read().strip()
+                    plugged = ac_online or bat_status.lower() in ("charging", "full")
+            except Exception:
+                if psutil and hasattr(psutil, "sensors_battery"):
+                    b = psutil.sensors_battery()
+                    if b:
+                        pct, plugged = int(b.percent), bool(b.power_plugged)
+                        bat_status = "Charging" if plugged else "Discharging"
 
             def _apply():
-                self.wifi_on, self.ssid, self.muted, self.vol, self.pct, self.plugged = (
-                    wifi_on, ssid, muted, vol, pct, plugged
-                )
-                self.set_tooltip_text(f"{ssid}  •  Sound: {vol}%  •  Battery: {pct}%\nScroll to adjust volume • Quick Settings (Win+A)")
+                self.wifi_on = wifi_on
+                self.wifi_connected = wifi_connected
+                self.eth_connected = eth_connected
+                self.ssid = ssid
+                self.muted = muted
+                self.vol = vol
+                self.pct = pct
+                self.plugged = plugged
+                self.bat_status = bat_status
+                net_txt = f"Wi-Fi: {ssid} (Connected)" if wifi_connected else (f"Ethernet: {ssid}" if eth_connected else f"Wi-Fi: {ssid}")
+                chg_txt = "⚡ Charging" if (plugged and bat_status.lower() != "full") else ("⚡ Plugged in (Full)" if plugged else "On Battery")
+                self.set_tooltip_text(f"{net_txt}  •  Sound: {vol}%  •  Battery: {pct}% ({chg_txt})\nScroll to adjust volume • Quick Settings (Win+A)")
                 self.queue_draw()
                 return False
 
@@ -1005,9 +1052,16 @@ class QuickSettingsPill(HoverCanvas):
     def on_draw(self, ctx, w, h):
         self.draw_hover_bg(ctx, w, h, radius=6.0)
         cy = h / 2.0
+        ac_r, ac_g, ac_b = get_theme()["accent_f"]
 
+        # 1. Wi-Fi / Network Connected Indicator
         ctx.save()
-        ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96 if self.wifi_on else 0.42)
+        if self.wifi_connected:
+            ctx.set_source_rgba(0.96, 0.99, 0.98, 0.98)
+        elif self.eth_connected:
+            ctx.set_source_rgba(ac_r, ac_g, ac_b, 0.98)
+        else:
+            ctx.set_source_rgba(0.95, 0.98, 0.97, 0.40)
         ctx.set_line_width(2.0)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         by = cy + 6.8
@@ -1015,16 +1069,32 @@ class QuickSettingsPill(HoverCanvas):
             ctx.new_sub_path()
             ctx.arc(21.0, by, r, -math.pi * 0.76, -math.pi * 0.24)
             ctx.stroke()
-        ctx.arc(21.0, by + 0.3, 1.8, 0, 2 * math.pi)
+        ctx.arc(21.0, by + 0.3, 1.9, 0, 2 * math.pi)
         ctx.fill()
+
+        if self.wifi_connected:
+            # Tiny glowing accent connected dot at top-right of Wi-Fi arcs
+            ctx.set_source_rgba(ac_r, ac_g, ac_b, 0.98)
+            ctx.arc(31.5, cy - 6.5, 2.6, 0, 2 * math.pi)
+            ctx.fill()
+        elif not self.eth_connected:
+            # Clear red X badge when Wi-Fi is NOT connected / turned off
+            ctx.set_source_rgba(0.95, 0.32, 0.32, 0.98)
+            ctx.set_line_width(1.9)
+            ctx.move_to(26.5, cy + 1.5)
+            ctx.line_to(33.5, cy + 8.5)
+            ctx.move_to(33.5, cy + 1.5)
+            ctx.line_to(26.5, cy + 8.5)
+            ctx.stroke()
         ctx.restore()
 
+        # 2. Sound / Volume Icon
         ctx.save()
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96)
         ctx.set_line_width(1.9)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        sx = 48.0
+        sx = 49.0
         ctx.move_to(sx, cy - 3.0)
         ctx.line_to(sx + 3.6, cy - 3.0)
         ctx.line_to(sx + 8.2, cy - 7.2)
@@ -1049,28 +1119,48 @@ class QuickSettingsPill(HoverCanvas):
                 ctx.stroke()
         ctx.restore()
 
+        # 3. Battery Icon with Clear Charging Lightning Bolt ⚡
         ctx.save()
-        bw, bh = 23.0, 12.5
-        bx = 80.0
+        bw, bh = 25.0, 13.0
+        bx = 82.0
         btop = cy - bh / 2.0
         ctx.set_source_rgba(0.95, 0.99, 0.97, 0.94)
         ctx.set_line_width(1.75)
         rounded_rect(ctx, bx, btop, bw, bh, 2.8)
         ctx.stroke()
 
-        ctx.move_to(bx + bw + 2.1, cy - 2.8)
-        ctx.line_to(bx + bw + 2.1, cy + 2.8)
+        ctx.move_to(bx + bw + 2.2, cy - 2.8)
+        ctx.line_to(bx + bw + 2.2, cy + 2.8)
         ctx.set_line_width(2.1)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.stroke()
 
-        fw = max(2.5, (bw - 5.0) * max(0.08, min(1.0, self.pct / 100.0)))
+        fw = max(2.5, (bw - 5.0) * max(0.06, min(1.0, self.pct / 100.0)))
         if self.plugged:
-            ctx.set_source_rgba(0.20, 0.83, 0.60, 0.98)
+            ctx.set_source_rgba(ac_r, ac_g, ac_b, 0.98)
+        elif self.pct <= 15:
+            ctx.set_source_rgba(0.95, 0.28, 0.28, 0.98)
         else:
             ctx.set_source_rgba(0.95, 0.99, 0.97, 0.96)
         rounded_rect(ctx, bx + 2.5, btop + 2.5, fw, bh - 5.0, 1.3)
         ctx.fill()
+
+        if self.plugged:
+            # Crisp Windows 11 charging lightning bolt ⚡ over battery
+            lx = bx + bw * 0.52
+            ly = cy
+            ctx.set_source_rgba(0.05, 0.08, 0.06, 0.85)
+            ctx.set_line_width(2.6)
+            ctx.move_to(lx + 1.5, ly - 8.2)
+            ctx.line_to(lx - 4.0, ly + 0.6)
+            ctx.line_to(lx + 0.3, ly + 0.6)
+            ctx.line_to(lx - 1.8, ly + 8.2)
+            ctx.line_to(lx + 4.2, ly - 0.8)
+            ctx.line_to(lx - 0.1, ly - 0.8)
+            ctx.close_path()
+            ctx.stroke_preserve()
+            ctx.set_source_rgba(1.0, 0.92, 0.32, 1.0)
+            ctx.fill()
         ctx.restore()
 
 
@@ -1438,11 +1528,29 @@ class Win11Taskbar(Gtk.Window):
             ("📊  Task Manager (Ctrl+Shift+Esc)", lambda: trigger_shell("taskmgr")),
             ("⚙️  Taskbar Settings (Win + I)", lambda: trigger_shell("settings")),
             ("ℹ️  About & Support Info", lambda: trigger_shell("winver")),
+            ("🚪  Sign Out & Power Screen", lambda: trigger_shell("power")),
         ]
         for lbl, fn in entries:
             mi = Gtk.MenuItem(label=lbl)
             mi.connect("activate", lambda _, cb=fn: cb())
             menu.append(mi)
+
+        menu.append(Gtk.SeparatorMenuItem())
+        theme_root = Gtk.MenuItem(label="🎨  Theme Color (Green / Blue / Red / Black)")
+        theme_sub = Gtk.Menu()
+        cur_t = get_theme_name()
+        for tid, tlbl in [
+            ("green", "🟢  Dark Green"),
+            ("blue", "🔵  Dark Blue"),
+            ("red", "🔴  Dark Red"),
+            ("black", "⚫  Pitch Black"),
+        ]:
+            tmi = Gtk.MenuItem(label=f"{tlbl}  {'✓' if cur_t == tid else ''}")
+            tmi.connect("activate", lambda _, t=tid: apply_accent_theme(t, REPO_ROOT, restart_shell=True))
+            theme_sub.append(tmi)
+        theme_root.set_submenu(theme_sub)
+        menu.append(theme_root)
+
         menu.show_all()
         menu.popup_at_pointer(event)
         return True
@@ -1450,13 +1558,14 @@ class Win11Taskbar(Gtk.Window):
     def _on_draw_bg(self, widget, ctx):
         alloc = widget.get_allocation()
         w, h = alloc.width, alloc.height
+        t = get_theme()
         ctx.set_operator(cairo.OPERATOR_SOURCE)
-        ctx.set_source_rgba(0.055, 0.095, 0.075, 0.96)
+        ctx.set_source_rgba(*t["bar_bg"])
         ctx.rectangle(0, 0, w, h)
         ctx.fill()
 
         ctx.set_operator(cairo.OPERATOR_OVER)
-        ctx.set_source_rgba(0.35, 0.85, 0.65, 0.22)
+        ctx.set_source_rgba(*t["bar_border"])
         ctx.set_line_width(1.0)
         ctx.move_to(0, 0.5)
         ctx.line_to(w, 0.5)
@@ -1535,7 +1644,7 @@ def main():
         spawn(f"python3 '{SHELL_PY}' --daemon")
 
     provider = Gtk.CssProvider()
-    provider.load_from_data(TASKBAR_CSS)
+    provider.load_from_data(theme_css(TASKBAR_CSS))
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )

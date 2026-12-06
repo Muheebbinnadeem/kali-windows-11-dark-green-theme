@@ -225,6 +225,23 @@ def main():
     xfset("xfwm4", "/general/show_dock_shadow", "bool", "false")
     xfset("xfwm4", "/general/tile_on_move", "bool", "true")
 
+    # Render active theme GTK CSS (transparent desktop rubberband + Explorer + Menus)
+    try:
+        import sys
+        sys.path.insert(0, os.path.join(install_dir, "shell"))
+        from win11_theme import get_theme, render_user_gtk_css
+        render_user_gtk_css(install_dir)
+        active_wall = os.path.join(install_dir, "wallpapers", get_theme()["wallpaper"])
+        if os.path.isfile(active_wall):
+            wall_dark = active_wall
+    except Exception:
+        pass
+
+    # Configure XFCE Screensaver / Lock Screen to match Windows 11 wallpaper
+    xfset("xfce4-screensaver", "/lock/enabled", "bool", "true")
+    xfset("xfce4-screensaver", "/saver/enabled", "bool", "true")
+    xfset("xfce4-screensaver", "/saver/mode", "int", "0")
+
     # 2. Wallpaper & 125%+ Windows 11 Desktop Icon Size (64px icons, 11pt label)
     for p in subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-l"], capture_output=True, text=True).stdout.splitlines():
         if p.endswith("/last-image") or p.endswith("/image-path"):
@@ -321,16 +338,21 @@ def main():
             if act.findtext("unique-id", "").startswith("991100"):
                 root.remove(act)
         uca_specs = [
-            ("Open in Windows Terminal", "9911001", "sh -c 'cd %f && (qterminal || xfce4-terminal || x-terminal-emulator)'", os.path.join(icons_dir, "win11-terminal.svg"), "Open folder in Terminal"),
-            ("Refresh Desktop & View", "9911002", "sh -c 'xfdesktop --reload; xdotool key F5 >/dev/null 2>&1 || true'", "view-refresh", "Refresh desktop icons and active window"),
-            ("Personalize & Display", "9911003", f"python3 '{shell_py}' settings", os.path.join(icons_dir, "win11-settings.svg"), "Open Windows 11 Settings"),
-            ("App Store (Install Apps)", "9911004", f"python3 '{shell_py}' installapp", store_icon, "Browse and install apps"),
+            ("Open in Windows Terminal", "", "9911001", "sh -c 'cd %f && (qterminal || xfce4-terminal || x-terminal-emulator)'", os.path.join(icons_dir, "win11-terminal.svg"), "Open folder in Terminal"),
+            ("Refresh Desktop & View", "", "9911002", "sh -c 'xfdesktop --reload; xdotool key F5 >/dev/null 2>&1 || true'", "view-refresh", "Refresh desktop icons and active window"),
+            ("Personalize & Display", "", "9911003", f"python3 '{shell_py}' settings", os.path.join(icons_dir, "win11-settings.svg"), "Open Windows 11 Settings"),
+            ("App Store (Install Apps)", "", "9911004", f"python3 '{shell_py}' installapp", store_icon, "Browse and install apps"),
+            ("🟢 Dark Green Theme", "Theme Color", "9911005", "win11-muheeb theme green", "preferences-desktop-theme", "Switch to Windows 11 Dark Green theme"),
+            ("🔵 Dark Blue Theme", "Theme Color", "9911006", "win11-muheeb theme blue", "preferences-desktop-theme", "Switch to Windows 11 Dark Blue theme"),
+            ("🔴 Dark Red Theme", "Theme Color", "9911007", "win11-muheeb theme red", "preferences-desktop-theme", "Switch to Windows 11 Dark Red theme"),
+            ("⚫ Pitch Black Theme", "Theme Color", "9911008", "win11-muheeb theme black", "preferences-desktop-theme", "Switch to Windows 11 Pitch Black theme"),
+            ("🚪 Sign Out & Power", "", "9911009", f"python3 '{shell_py}' power", "system-log-out", "Windows 11 Sign-Out & Power screen"),
         ]
-        for nm, uid, cmd, ic, desc in uca_specs:
+        for nm, sub, uid, cmd, ic, desc in uca_specs:
             el = ET.SubElement(root, "action")
             ET.SubElement(el, "icon").text = ic
             ET.SubElement(el, "name").text = nm
-            ET.SubElement(el, "submenu").text = ""
+            ET.SubElement(el, "submenu").text = sub
             ET.SubElement(el, "unique-id").text = uid
             ET.SubElement(el, "command").text = cmd
             ET.SubElement(el, "description").text = desc

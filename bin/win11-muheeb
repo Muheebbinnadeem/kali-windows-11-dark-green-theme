@@ -9,8 +9,14 @@ case "${1:-help}" in
     apply)
         python3 "$INSTALL_DIR/bin/configure_xfce_win11.py"
         ;;
-    start|search|control|notifications|widgets|taskview|taskmgr|installapp|clipboard|emoji|snip|snip-full|run|winx|settings|controlpanel|time|winver)
+    start|search|control|notifications|widgets|taskview|taskmgr|installapp|clipboard|emoji|power|snip|snip-full|run|winx|settings|controlpanel|time|winver)
         exec python3 "$SHELL_PY" "$1"
+        ;;
+    theme)
+        python3 -c "import sys; sys.path.insert(0, '$INSTALL_DIR/shell'); from win11_theme import apply_accent_theme; apply_accent_theme('${2:-green}', '$INSTALL_DIR', True)"
+        ;;
+    login-theme)
+        exec sudo bash "$INSTALL_DIR/bin/apply_win11_login.sh" "$INSTALL_DIR"
         ;;
     voice)
         exec python3 "$VOICE_PY" "${2:-toggle}"

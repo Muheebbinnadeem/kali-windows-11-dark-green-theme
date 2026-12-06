@@ -54,6 +54,13 @@ This self-contained repository transforms **Kali GNU/Linux (XFCE)** into a pixel
   - Understands **English, Roman Urdu, and Urdu script** commands (`"time batao"`, `"open browser"`, `"volume 70"`, `"wifi off karo"`, `"battery kitni hai"`, `"YouTube pe songs chalao"`, etc.) with spoken & visual replies.
 - **🛍️ Microsoft Store Style App Store (`App Store (Install Apps)`)**
   - Categorized Store UI (**Home & Featured**, **Internet & Social**, **Media & Creative**, **Developer & CLI**, **Productivity & Tools**, **Kali Security**, **Installed Apps**) with live `Installed ✓` badges, one-click `⬇ Get` / `▶ Open` / `Remove`, full `apt-cache` repo search, and live `sudo` progress bar + log.
+- **🎨 4 Built-in Accent Themes (`Green`, `Blue`, `Red`, `Black`) + Transparent Desktop Selection**
+  - Switch instantly between **🟢 Dark Green**, **🔵 Dark Blue**, **🔴 Dark Red**, and **⚫ Pitch Black** from **Settings → Personalization**, **Taskbar Right-Click → Theme Color**, **Desktop Right-Click → Theme Color**, or `win11-muheeb theme <green|blue|red|black>`.
+  - Includes matching 1080p 3D Bloom wallpapers and a clean **transparent glass rubberband selection box** when dragging on the desktop or File Explorer.
+- **🔋 Live Taskbar Charging & Wi-Fi Status Indicators**
+  - Taskbar battery icon displays a clear **⚡ charging bolt** when plugged in (and red low-battery alert under 15%), while the Wi-Fi icon clearly shows **connected indicator dot** vs **disconnected `✕` badge**.
+- **🔐 Windows 11 Login Screen (LightDM) & Sign-Out / Power Overlay**
+  - Configures LightDM with the Windows 11 Bloom wallpaper, centered clock, circular user avatar, and dark theme (`win11-muheeb login-theme`), plus a full-screen Windows 11 **Sign-Out / Lock / Restart / Shut Down** screen (`win11-muheeb power`).
 - **ℹ️ Clean Desktop & Dedicated `About & Info` Support Icon**
   - Clean desktop wallpaper with zero center watermark (edition watermark kept strictly inside Settings & About), plus clickable **`About & Info`** icons on Desktop & Start Menu with one-click Bank Account copy & hardware details.
 - **📋 Windows 11 Clipboard History (`Win + V`)**

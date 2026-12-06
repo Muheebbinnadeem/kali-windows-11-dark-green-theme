@@ -31,6 +31,8 @@ try:
 except ImportError:
     psutil = None
 
+from win11_theme import THEMES, apply_accent_theme, get_theme_name
+
 SETTINGS_PATH = os.path.expanduser("~/.config/win11-muheeb/settings.json")
 
 
@@ -965,9 +967,32 @@ class SettingsControlWindow(Gtk.Window):
     def _build_personalization_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
 
-        wc = self._card("Background Wallpaper (Dark Green Windows 11 Bloom)")
-        wrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        for lbl, fname in [("🌲 Dark Green Bloom", "win11-muheeb-dark.png"), ("🌿 Light Emerald Bloom", "win11-muheeb-light.png")]:
+        # Multi-Color Theme Switcher (Green, Blue, Red, Black)
+        tc = self._card("Theme Color (Taskbar, Menus, Explorer & Wallpaper)")
+        trow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cur_t = get_theme_name()
+        for tid, tlbl in [
+            ("green", "🟢 Dark Green"),
+            ("blue", "🔵 Dark Blue"),
+            ("red", "🔴 Dark Red"),
+            ("black", "⚫ Pitch Black"),
+        ]:
+            tb = Gtk.Button(label=tlbl)
+            tb.get_style_context().add_class("accent-btn" if cur_t == tid else "pill-btn")
+            tb.connect("clicked", lambda _, t=tid: apply_accent_theme(t, self.repo_root, restart_shell=True))
+            trow.pack_start(tb, True, True, 0)
+        tc.pack_start(trow, False, False, 0)
+        box.pack_start(tc, False, False, 0)
+
+        wc = self._card("Background Wallpaper (Windows 11 Bloom)")
+        wrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for lbl, fname in [
+            ("🟢 Green", "win11-muheeb-dark.png"),
+            ("🔵 Blue", "win11-muheeb-blue.png"),
+            ("🔴 Red", "win11-muheeb-red.png"),
+            ("⚫ Black", "win11-muheeb-black.png"),
+            ("🌿 Light", "win11-muheeb-light.png"),
+        ]:
             wb = Gtk.Button(label=lbl)
             wb.get_style_context().add_class("pill-btn")
             wb.connect("clicked", self._set_wallpaper, fname)
@@ -985,6 +1010,20 @@ class SettingsControlWindow(Gtk.Window):
             srow.pack_start(sb, True, True, 0)
         sc.pack_start(srow, False, False, 0)
         box.pack_start(sc, False, False, 0)
+
+        # Windows 11 Login & Lock Screen (LightDM)
+        lc = self._card("Login & Lock Screen (Windows 11 Appearance)")
+        lrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbtn = Gtk.Button(label="🔐  Apply Windows 11 Login Screen (sudo)")
+        lbtn.get_style_context().add_class("accent-btn")
+        lbtn.connect("clicked", lambda *_: spawn_detached(f"pkexec bash '{os.path.join(self.repo_root, 'bin', 'apply_win11_login.sh')}' '{self.repo_root}'"))
+        pbtn = Gtk.Button(label="🚪  Preview Sign-Out & Power Screen")
+        pbtn.get_style_context().add_class("pill-btn")
+        pbtn.connect("clicked", lambda *_: spawn_detached("win11-muheeb power"))
+        lrow.pack_start(lbtn, True, True, 0)
+        lrow.pack_start(pbtn, True, True, 0)
+        lc.pack_start(lrow, False, False, 0)
+        box.pack_start(lc, False, False, 0)
         return box
 
     def _build_time_page(self):
