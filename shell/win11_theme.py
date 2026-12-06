@@ -259,12 +259,30 @@ def apply_accent_theme(theme_name, repo_root, restart_shell=True):
     if restart_shell:
         shell_py = os.path.join(repo_root, "shell", "win11_shell.py")
         taskbar_py = os.path.join(repo_root, "shell", "win11_taskbar.py")
-        cmd = (
-            "sleep 0.15; "
-            "pkill -f '[w]in11_shell.py --daemon' >/dev/null 2>&1 || true; "
-            "pkill -f '[w]in11_taskbar.py' >/dev/null 2>&1 || true; "
-            "sleep 0.2; "
-            f"setsid -f python3 '{shell_py}' --daemon >/dev/null 2>&1 < /dev/null; "
-            f"setsid -f python3 '{taskbar_py}' >/dev/null 2>&1 < /dev/null"
+        restarter = (
+            "import os, signal, subprocess, sys, time\n"
+            "time.sleep(0.15)\n"
+            "me = os.getpid()\n"
+            "targets = ('win11_shell.py', 'win11_taskbar.py')\n"
+            "for pid_s in os.listdir('/proc'):\n"
+            "    if not pid_s.isdigit(): continue\n"
+            "    pid = int(pid_s)\n"
+            "    if pid == me: continue\n"
+            "    try:\n"
+            "        raw = open(f'/proc/{pid}/cmdline', 'rb').read().decode('utf-8', 'ignore')\n"
+            "    except Exception:\n"
+            "        continue\n"
+            "    if 'python' in raw and any(t in raw for t in targets) and 'win11_theme' not in raw:\n"
+            "        try: os.kill(pid, signal.SIGTERM)\n"
+            "        except Exception: pass\n"
+            "time.sleep(0.35)\n"
+            "for args in ([sys.executable, sys.argv[1], '--daemon'], [sys.executable, sys.argv[2]]):\n"
+            "    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)\n"
         )
-        subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(
+            ["python3", "-c", restarter, shell_py, taskbar_py],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
