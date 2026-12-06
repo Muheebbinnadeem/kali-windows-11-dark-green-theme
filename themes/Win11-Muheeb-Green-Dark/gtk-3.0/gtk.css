@@ -131,12 +131,13 @@ iconview:hover, iconview:selected {
 .rubberband,
 rubberband,
 XfdesktopIconView.view .rubberband,
+XfdesktopIconView.view.rubberband,
 .content-view rubberband,
 .content-view .rubberband,
 treeview.view rubberband,
 flowbox rubberband {
-  border: 1px solid #66BB6A;
-  background-color: rgba(102, 187, 106, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 flowbox flowboxchild {

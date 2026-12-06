@@ -17,8 +17,8 @@ treeview.view.rubberband,
 treeview.view rubberband,
 iconview.view.rubberband,
 flowbox rubberband {
-    background-color: rgba(__ACCENT_RGB__, 0.14);
-    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.78);
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.45);
     border-radius: 3px;
     box-shadow: none;
 }
@@ -140,8 +140,8 @@ XfdesktopIconView.view {
 
 XfdesktopIconView.view:active,
 XfdesktopIconView.view:selected {
-    background-color: rgba(__ACCENT_RGB__, 0.22);
-    border: 1px solid rgba(__ACCENT_BRIGHT_RGB__, 0.52);
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.30);
     border-radius: 6px;
 }
 
