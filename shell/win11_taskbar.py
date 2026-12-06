@@ -34,7 +34,7 @@ try:
 except ImportError:
     psutil = None
 
-from win11_theme import apply_accent_theme, get_theme, get_theme_name, theme_css
+from win11_theme import apply_accent_theme, get_theme, get_theme_name, get_themed_icon_path, theme_css
 
 # +1 Notch Larger Windows 11 Taskbar Metrics
 BAR_HEIGHT = 66
@@ -270,9 +270,10 @@ def load_scaled_pixbuf(candidates, size=ICON_PX):
     for c in candidates:
         if not c:
             continue
-        if os.path.isfile(c):
+        c_path = get_themed_icon_path(c) if os.path.isfile(c) else c
+        if os.path.isfile(c_path):
             try:
-                return GdkPixbuf.Pixbuf.new_from_file_at_scale(c, size, size, True)
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(c_path, size, size, True)
             except Exception:
                 pass
         if theme.has_icon(c):
@@ -728,7 +729,8 @@ class AppDockSlot(HoverCanvas):
         if self.is_focused:
             pw, ph = 22.0, 4.0
             rounded_rect(ctx, (w - pw) / 2.0, h - ph - 1.5, pw, ph, 2.0)
-            ctx.set_source_rgba(0.20, 0.83, 0.60, 1.0)
+            ar, ag, ab = get_theme()["accent_f"]
+            ctx.set_source_rgba(ar, ag, ab, 1.0)
             ctx.fill()
         elif self.windows:
             pw, ph = 9.0, 4.0
@@ -835,21 +837,24 @@ class SearchPillWidget(HoverCanvas):
 
         bh = 42.0
         by = (h - bh) / 2.0
+        t = get_theme()
+        br, bg, bb, _ = t["bar_bg"]
+        ar, ag, ab = t["accent_f"]
         rounded_rect(ctx, 2.0, by, w - 4.0, bh, bh / 2.0)
         if self.hovered:
-            ctx.set_source_rgba(0.17, 0.27, 0.22, 0.98)
+            ctx.set_source_rgba(min(1.0, br + 0.11), min(1.0, bg + 0.12), min(1.0, bb + 0.11), 0.98)
         else:
-            ctx.set_source_rgba(0.14, 0.22, 0.18, 0.96)
+            ctx.set_source_rgba(min(1.0, br + 0.08), min(1.0, bg + 0.09), min(1.0, bb + 0.08), 0.96)
         ctx.fill_preserve()
 
         ctx.set_line_width(1.2)
         if self.hovered:
-            ctx.set_source_rgba(0.20, 0.83, 0.60, 0.60)
+            ctx.set_source_rgba(ar, ag, ab, 0.65)
         else:
             ctx.set_source_rgba(1.0, 1.0, 1.0, 0.15)
         ctx.stroke()
 
-        ctx.set_source_rgba(0.92, 0.98, 0.95, 0.94)
+        ctx.set_source_rgba(0.92, 0.96, 0.98, 0.94)
         ctx.set_line_width(2.0)
         ctx.arc(23.0, cy - 1.2, 6.6, 0, 2 * math.pi)
         ctx.stroke()
@@ -861,20 +866,20 @@ class SearchPillWidget(HoverCanvas):
         ctx.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(15.5)
         ascent, descent, _, _, _ = ctx.font_extents()
-        ctx.set_source_rgba(0.80, 0.88, 0.84, 0.94)
+        ctx.set_source_rgba(0.84, 0.88, 0.90, 0.94)
         ctx.move_to(44.0, (h - ascent - descent) / 2.0 + ascent)
         ctx.show_text(label[:15])
 
         if style == "box" and self.cfg.get("search_gleam", True):
             gx = w - 24.0
             ctx.arc(gx, cy, 10.0, 0, 2 * math.pi)
-            ctx.set_source_rgba(0.06, 0.73, 0.51, 0.28)
+            ctx.set_source_rgba(ar, ag, ab, 0.24)
             ctx.fill()
             ctx.arc(gx - 2.0, cy - 1.4, 3.5, 0, 2 * math.pi)
-            ctx.set_source_rgba(0.20, 0.83, 0.60, 0.96)
+            ctx.set_source_rgba(ar, ag, ab, 0.96)
             ctx.fill()
             ctx.arc(gx + 3.0, cy + 2.2, 2.3, 0, 2 * math.pi)
-            ctx.set_source_rgba(0.75, 0.98, 0.88, 0.94)
+            ctx.set_source_rgba(min(1.0, ar + 0.35), min(1.0, ag + 0.35), min(1.0, ab + 0.35), 0.94)
             ctx.fill()
 
 

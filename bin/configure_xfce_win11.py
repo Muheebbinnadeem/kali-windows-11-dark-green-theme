@@ -229,8 +229,9 @@ def main():
     try:
         import sys
         sys.path.insert(0, os.path.join(install_dir, "shell"))
-        from win11_theme import get_theme, render_user_gtk_css
+        from win11_theme import get_theme, render_themed_icons, render_user_gtk_css
         render_user_gtk_css(install_dir)
+        render_themed_icons(install_dir)
         active_wall = os.path.join(install_dir, "wallpapers", get_theme()["wallpaper"])
         if os.path.isfile(active_wall):
             wall_dark = active_wall

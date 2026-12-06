@@ -54,7 +54,7 @@ from win11_apps import (
     TaskViewOverlay,
     sync_internet_time_async,
 )
-from win11_theme import apply_accent_theme, get_theme, get_theme_name, theme_css
+from win11_theme import apply_accent_theme, get_theme, get_theme_name, get_themed_icon_path, theme_css
 
 BRAND_AUTHOR = "Muheeb Bin Nadeem"
 BRAND_EDITION = "Windows 11 Pro • Dark Green Edition"
@@ -530,10 +530,11 @@ def find_icon_pixbuf(icon_names, size=28):
     for name in icon_names:
         if not name:
             continue
-        if os.path.isfile(name):
+        name_path = get_themed_icon_path(name) if os.path.isfile(name) else name
+        if os.path.isfile(name_path):
             try:
                 from gi.repository import GdkPixbuf
-                return GdkPixbuf.Pixbuf.new_from_file_at_scale(name, size, size, True)
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(name_path, size, size, True)
             except Exception:
                 pass
         if theme.has_icon(name):
@@ -554,12 +555,7 @@ def make_win11_logo_drawing(size=24):
     def on_draw(widget, ctx):
         gap = max(2.0, size * 0.10)
         half = (size - gap) / 2.0
-        colors = [
-            (0.20, 0.83, 0.60),
-            (0.02, 0.59, 0.41),
-            (0.06, 0.73, 0.51),
-            (0.02, 0.37, 0.27),
-        ]
+        colors = get_theme()["logo_quads"]
         coords = [(0, 0), (half + gap, 0), (0, half + gap), (half + gap, half + gap)]
         for (x, y), (r, g, b) in zip(coords, colors):
             ctx.new_sub_path()
@@ -2635,11 +2631,12 @@ class WinverDialog(BaseFlyout):
         acct_card.get_style_context().add_class("widget-subcard")
         acct_lbl = Gtk.Label(xalign=0)
         acct_lbl.set_line_wrap(True)
+        t_col = get_theme()["bright"]
         acct_lbl.set_markup(
-            f"<span weight='700' size='11500' color='#34D399'>{BRAND_EDITION}</span>\n"
+            f"<span weight='700' size='11500' color='{t_col}'>{BRAND_EDITION}</span>\n"
             f"<span size='10200' color='#ECFDF5'>Author &amp; Developer: <b>{BRAND_AUTHOR}</b> (<i>Made by Muheeb</i>)</span>\n\n"
             "🏦 <b>Askari Bank Limited</b>\n"
-            "Account No: <span size='12500' weight='700' color='#34D399'><tt>02110200000209</tt></span>\n"
+            f"Account No: <span size='12500' weight='700' color='{t_col}'><tt>02110200000209</tt></span>\n"
             "💬 WhatsApp: <b><tt>0307 4171882</tt></b>   •   🌐 <b>Muheebbinnadeem.cv</b>"
         )
         acct_card.pack_start(acct_lbl, False, False, 0)
@@ -2993,7 +2990,7 @@ class ClipboardFlyout(BaseFlyout):
 
         if pinned:
             plbl = Gtk.Label(xalign=0)
-            plbl.set_markup("<span size='9400' weight='700' color='#34D399'>PINNED ITEMS</span>")
+            plbl.set_markup(f"<span size='9400' weight='700' color='{get_theme()['bright']}'>PINNED ITEMS</span>")
             self.list_box.pack_start(plbl, False, False, 0)
             for item in pinned:
                 self.list_box.pack_start(self._make_entry_card(item, True), False, False, 0)

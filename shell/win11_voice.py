@@ -34,6 +34,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
+from win11_theme import get_theme, theme_css
+
 SAMPLE_RATE = 16000
 CHUNK_FRAMES = 800  # 50ms chunks
 BYTES_PER_CHUNK = CHUNK_FRAMES * 2  # s16le mono
@@ -495,21 +497,22 @@ class SiriOrbWindow(Gtk.Window):
         amp = 22.0 if self.state == "listening" else (14.0 if self.state == "thinking" else 5.0)
         amp *= max(0.35, min(1.5, self.level * 2.2))
 
-        # Siri-style glowing radial orb core
+        # Siri-style glowing radial orb core (matches active Green / Blue / Red / Black theme!)
+        ar, ag, ab = get_theme()["accent_f"]
         r_glow = 24.0 + amp * 0.45
         pat = cairo.RadialGradient(cx, cy, 4, cx, cy, r_glow)
-        pat.add_color_stop_rgba(0.0, 0.45, 0.98, 0.78, 0.95)
-        pat.add_color_stop_rgba(0.55, 0.06, 0.73, 0.51, 0.55)
-        pat.add_color_stop_rgba(1.0, 0.02, 0.37, 0.27, 0.0)
+        pat.add_color_stop_rgba(0.0, min(1.0, ar + 0.25), min(1.0, ag + 0.25), min(1.0, ab + 0.25), 0.95)
+        pat.add_color_stop_rgba(0.55, ar, ag, ab, 0.55)
+        pat.add_color_stop_rgba(1.0, ar * 0.4, ag * 0.4, ab * 0.4, 0.0)
         ctx.set_source(pat)
         ctx.arc(cx, cy, r_glow, 0, 2 * math.pi)
         ctx.fill()
 
         # Layered harmonic waveforms
         waves = [
-            ((0.20, 0.83, 0.60, 0.92), 1.0, 0.0, 2.2),
-            ((0.43, 0.91, 0.72, 0.72), 1.45, 1.3, 1.8),
-            ((0.06, 0.73, 0.51, 0.65), 0.78, 2.5, 1.6),
+            ((ar, ag, ab, 0.92), 1.0, 0.0, 2.2),
+            ((min(1.0, ar + 0.20), min(1.0, ag + 0.20), min(1.0, ab + 0.20), 0.72), 1.45, 1.3, 1.8),
+            ((ar * 0.75, ag * 0.75, ab * 0.75, 0.65), 0.78, 2.5, 1.6),
         ]
         for col, freq, shift, lw in waves:
             ctx.set_source_rgba(*col)
@@ -579,9 +582,10 @@ class SiriOrbWindow(Gtk.Window):
         cmd_txt = strip_wake_word(txt) or txt
         reply, rlang = execute_bilingual_command(cmd_txt, lang)
         self.state = "replied"
+        t = get_theme()
         self.status_lbl.set_markup(
-            f"<span color='#9EB3A8'>You: \"{GLib.markup_escape_text(txt)}\"</span>\n"
-            f"<span weight='700' color='#34D399'>{GLib.markup_escape_text(reply)}</span>"
+            f"<span color='{t['muted']}'>You: \"{GLib.markup_escape_text(txt)}\"</span>\n"
+            f"<span weight='700' color='{t['bright']}'>{GLib.markup_escape_text(reply)}</span>"
         )
         speak_async(reply, rlang)
         GLib.timeout_add(4800, self._auto_hide_if_replied)
@@ -757,7 +761,7 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "listen"
 
     provider = Gtk.CssProvider()
-    provider.load_from_data(ORB_CSS)
+    provider.load_from_data(theme_css(ORB_CSS))
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )

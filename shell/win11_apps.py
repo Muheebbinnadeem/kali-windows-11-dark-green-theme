@@ -31,7 +31,7 @@ try:
 except ImportError:
     psutil = None
 
-from win11_theme import THEMES, apply_accent_theme, get_theme_name
+from win11_theme import THEMES, apply_accent_theme, get_theme, get_theme_name
 
 SETTINGS_PATH = os.path.expanduser("~/.config/win11-muheeb/settings.json")
 
@@ -790,7 +790,7 @@ class SettingsControlWindow(Gtk.Window):
         rail.set_margin_end(8)
 
         hdr = Gtk.Label(xalign=0)
-        hdr.set_markup("<span size='12500' weight='700' color='#34D399'>Settings</span>")
+        hdr.set_markup(f"<span size='12500' weight='700' color='{get_theme()['bright']}'>Settings</span>")
         hdr.set_margin_bottom(8)
         rail.pack_start(hdr, False, False, 4)
 
@@ -1231,7 +1231,7 @@ class AppInstallerWindow(Gtk.Window):
         rail.set_margin_end(10)
 
         brand = Gtk.Label(xalign=0)
-        brand.set_markup("<span size='14000' weight='700' color='#34D399'>🛍️  App Store</span>")
+        brand.set_markup(f"<span size='14000' weight='700' color='{get_theme()['bright']}'>🛍️  App Store</span>")
         brand.set_margin_bottom(8)
         rail.pack_start(brand, False, False, 0)
 
@@ -1389,7 +1389,7 @@ class AppInstallerWindow(Gtk.Window):
 
         meta_lbl = Gtk.Label(xalign=0)
         badge = "Installed ✓" if installed else item.get("cat", "Package")
-        col = "#34D399" if installed else "#9EB3A8"
+        col = get_theme()["bright"] if installed else get_theme()["muted"]
         meta_lbl.set_markup(f"<span size='8600' color='{col}'>{GLib.markup_escape_text(pkg)} • {GLib.markup_escape_text(badge)}</span>")
         info_col.pack_start(meta_lbl, False, False, 0)
 
