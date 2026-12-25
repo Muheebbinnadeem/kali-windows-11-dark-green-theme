@@ -15,26 +15,139 @@ EMERALD='\033[38;5;42m'
 RESET='\033[0m'
 
 echo -e "${EMERALD}==================================================================${RESET}"
-echo -e "${GREEN}  ⊞ Windows 11 Pro (Dark Green Edition) — Made by Muheeb${RESET}"
-echo -e "${EMERALD}  Kali Linux XFCE Complete Theme & Shell Installer${RESET}"
+echo -e "${GREEN}  ⊞ Windows 11 Pro (Multi-Color Edition) — Made by Muheeb${RESET}"
+echo -e "${EMERALD}  Universal Linux XFCE Installer (Kali / Mint / antiX / Arch / Fedora)${RESET}"
 echo -e "${EMERALD}==================================================================${RESET}"
 
-# 1. Check / Install minimal required packages if missing on a fresh Kali install
-MISSING_PKGS=()
-for cmd_pkg in "xfconf-query:xfce4-settings" "python3:python3" "rofi:rofi" "notify-send:libnotify-bin" "xcape:xcape" "xclip:xclip" "ffmpeg:ffmpeg" "parecord:pulseaudio-utils" "spd-say:speech-dispatcher"; do
-    cmd="${cmd_pkg%%:*}"
-    pkg="${cmd_pkg##*:}"
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-        MISSING_PKGS+=("$pkg")
-    fi
-done
-if ! python3 -c "import gi, cairo, PIL, numpy, requests" >/dev/null 2>&1; then
-    MISSING_PKGS+=("python3-gi" "python3-gi-cairo" "gir1.2-gtk-3.0" "python3-pil" "python3-numpy" "python3-requests")
+# 0. Detect Linux distribution & package manager
+DISTRO_NAME="Linux"
+if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    DISTRO_NAME="${PRETTY_NAME:-${ID:-Linux}}"
 fi
+echo "[*] Detected OS: $DISTRO_NAME"
 
-if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
-    echo "[*] Installing missing dependencies: ${MISSING_PKGS[*]}"
-    sudo apt-get update -qq && sudo apt-get install -y "${MISSING_PKGS[@]}"
+# 1. Check / Install required packages using the host package manager
+if command -v apt-get >/dev/null 2>&1; then
+    PKG_MGR="apt"
+    MISSING_PKGS=()
+    for cmd_pkg in \
+        "xfconf-query:xfce4-settings" \
+        "xfdesktop:xfdesktop4" \
+        "thunar:thunar" \
+        "python3:python3" \
+        "rofi:rofi" \
+        "notify-send:libnotify-bin" \
+        "xcape:xcape" \
+        "xclip:xclip" \
+        "xdotool:xdotool" \
+        "xprop:x11-utils" \
+        "curl:curl" \
+        "ffmpeg:ffmpeg" \
+        "parecord:pulseaudio-utils" \
+        "spd-say:speech-dispatcher"; do
+        cmd="${cmd_pkg%%:*}"
+        pkg="${cmd_pkg##*:}"
+        command -v "$cmd" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
+    done
+    if ! python3 -c "import gi, cairo, PIL, numpy, requests, psutil; gi.require_version('Wnck', '3.0'); from gi.repository import Wnck" >/dev/null 2>&1; then
+        MISSING_PKGS+=("python3-gi" "python3-gi-cairo" "gir1.2-gtk-3.0" "gir1.2-wnck-3.0" "python3-pil" "python3-numpy" "python3-requests" "python3-psutil")
+    fi
+    if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+        echo "[*] Installing missing APT packages: ${MISSING_PKGS[*]}"
+        sudo apt-get update -qq && sudo apt-get install -y "${MISSING_PKGS[@]}"
+    fi
+elif command -v pacman >/dev/null 2>&1; then
+    PKG_MGR="pacman"
+    MISSING_PKGS=()
+    for cmd_pkg in \
+        "xfconf-query:xfce4-settings" \
+        "xfdesktop:xfdesktop" \
+        "thunar:thunar" \
+        "python3:python" \
+        "rofi:rofi" \
+        "notify-send:libnotify" \
+        "xcape:xcape" \
+        "xclip:xclip" \
+        "xdotool:xdotool" \
+        "xprop:xorg-xprop" \
+        "curl:curl" \
+        "ffmpeg:ffmpeg" \
+        "parecord:libpulse" \
+        "spd-say:speech-dispatcher"; do
+        cmd="${cmd_pkg%%:*}"
+        pkg="${cmd_pkg##*:}"
+        command -v "$cmd" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
+    done
+    if ! python3 -c "import gi, cairo, PIL, numpy, requests, psutil; gi.require_version('Wnck', '3.0'); from gi.repository import Wnck" >/dev/null 2>&1; then
+        MISSING_PKGS+=("python-gobject" "python-cairo" "gtk3" "libwnck3" "python-pillow" "python-numpy" "python-requests" "python-psutil")
+    fi
+    if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+        echo "[*] Installing missing Pacman packages (Arch/Manjaro/EndeavourOS): ${MISSING_PKGS[*]}"
+        sudo pacman -Sy --needed --noconfirm "${MISSING_PKGS[@]}"
+    fi
+elif command -v dnf >/dev/null 2>&1; then
+    PKG_MGR="dnf"
+    MISSING_PKGS=()
+    for cmd_pkg in \
+        "xfconf-query:xfce4-settings" \
+        "xfdesktop:xfdesktop" \
+        "thunar:thunar" \
+        "python3:python3" \
+        "rofi:rofi" \
+        "notify-send:libnotify" \
+        "xcape:xcape" \
+        "xclip:xclip" \
+        "xdotool:xdotool" \
+        "xprop:xprop" \
+        "curl:curl" \
+        "ffmpeg:ffmpeg-free" \
+        "parecord:pulseaudio-utils" \
+        "spd-say:speech-dispatcher"; do
+        cmd="${cmd_pkg%%:*}"
+        pkg="${cmd_pkg##*:}"
+        command -v "$cmd" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
+    done
+    if ! python3 -c "import gi, cairo, PIL, numpy, requests, psutil; gi.require_version('Wnck', '3.0'); from gi.repository import Wnck" >/dev/null 2>&1; then
+        MISSING_PKGS+=("python3-gobject" "python3-cairo" "gtk3" "libwnck3" "python3-pillow" "python3-numpy" "python3-requests" "python3-psutil")
+    fi
+    if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+        echo "[*] Installing missing DNF packages (Fedora): ${MISSING_PKGS[*]}"
+        sudo dnf install -y "${MISSING_PKGS[@]}"
+    fi
+elif command -v zypper >/dev/null 2>&1; then
+    PKG_MGR="zypper"
+    MISSING_PKGS=()
+    for cmd_pkg in \
+        "xfconf-query:xfce4-settings" \
+        "xfdesktop:xfdesktop" \
+        "thunar:thunar" \
+        "python3:python3" \
+        "rofi:rofi" \
+        "notify-send:libnotify-tools" \
+        "xcape:xcape" \
+        "xclip:xclip" \
+        "xdotool:xdotool" \
+        "xprop:xprop" \
+        "curl:curl" \
+        "ffmpeg:ffmpeg" \
+        "parecord:pulseaudio-utils" \
+        "spd-say:speech-dispatcher"; do
+        cmd="${cmd_pkg%%:*}"
+        pkg="${cmd_pkg##*:}"
+        command -v "$cmd" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
+    done
+    if ! python3 -c "import gi, cairo, PIL, numpy, requests, psutil; gi.require_version('Wnck', '3.0'); from gi.repository import Wnck" >/dev/null 2>&1; then
+        MISSING_PKGS+=("python3-gobject" "python3-gobject-Gdk" "python3-cairo" "gtk3" "typelib-1_0-Wnck-3_0" "python3-Pillow" "python3-numpy" "python3-requests" "python3-psutil")
+    fi
+    if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+        echo "[*] Installing missing Zypper packages (openSUSE): ${MISSING_PKGS[*]}"
+        sudo zypper --non-interactive install "${MISSING_PKGS[@]}"
+    fi
+else
+    PKG_MGR="unknown"
+    echo "[!] Unknown package manager; ensure XFCE4, python3-gi, gtk3, libwnck3, pillow, numpy, requests, psutil, xclip, xdotool, xcape, ffmpeg are installed."
 fi
 
 mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$HOME/.themes" "$HOME/.local/share/icons" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0" "$HOME/.config/Thunar"

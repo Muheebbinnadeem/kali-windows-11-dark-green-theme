@@ -1467,23 +1467,47 @@ class AppInstallerWindow(Gtk.Window):
             self._apt_results = []
             self._render_cards()
             return
-        self.status_lbl.set_text(f"Searching Kali/Debian APT repository for '{q}'...")
+        self.status_lbl.set_text(f"Searching repository for '{q}'...")
 
         def _w():
-            out = run_cmd(f"apt-cache search --names-only {shlex.quote(q)} | head -n 20", timeout=5.0)
-            if not out:
-                out = run_cmd(f"apt-cache search {shlex.quote(q)} | head -n 20", timeout=5.0)
             parsed = []
-            for ln in out.splitlines():
-                if " - " in ln:
-                    pkg, desc = ln.split(" - ", 1)
-                    pkg = pkg.strip()
-                    parsed.append({"name": pkg.title(), "pkg": pkg, "bin": pkg, "icon": pkg, "cat": "APT Repo", "desc": desc.strip()})
+            if shutil.which("apt-cache"):
+                out = run_cmd(f"apt-cache search --names-only {shlex.quote(q)} | head -n 20", timeout=5.0)
+                if not out:
+                    out = run_cmd(f"apt-cache search {shlex.quote(q)} | head -n 20", timeout=5.0)
+                for ln in out.splitlines():
+                    if " - " in ln:
+                        pkg, desc = ln.split(" - ", 1)
+                        pkg = pkg.strip()
+                        parsed.append({"name": pkg.title(), "pkg": pkg, "bin": pkg, "icon": pkg, "cat": "APT Repo", "desc": desc.strip()})
+            elif shutil.which("pacman"):
+                out = run_cmd(f"pacman -Ss {shlex.quote(q)} | head -n 40", timeout=6.0)
+                lines = out.splitlines()
+                for i in range(0, len(lines) - 1, 2):
+                    hdr = lines[i].split()[0] if lines[i].split() else ""
+                    pkg = hdr.split("/")[-1].strip()
+                    desc = lines[i + 1].strip()
+                    if pkg:
+                        parsed.append({"name": pkg.title(), "pkg": pkg, "bin": pkg, "icon": pkg, "cat": "Arch Repo", "desc": desc})
+            elif shutil.which("dnf"):
+                out = run_cmd(f"dnf search -q {shlex.quote(q)} | head -n 25", timeout=8.0)
+                for ln in out.splitlines():
+                    if ":" in ln:
+                        pkg, desc = ln.split(":", 1)
+                        pkg = pkg.split(".")[0].strip()
+                        if pkg and not pkg.startswith("="):
+                            parsed.append({"name": pkg.title(), "pkg": pkg, "bin": pkg, "icon": pkg, "cat": "Fedora Repo", "desc": desc.strip()})
+            elif shutil.which("zypper"):
+                out = run_cmd(f"zypper -q search {shlex.quote(q)} | tail -n +4 | head -n 20", timeout=8.0)
+                for ln in out.splitlines():
+                    parts = [p.strip() for p in ln.split("|")]
+                    if len(parts) >= 4 and parts[1]:
+                        parsed.append({"name": parts[1].title(), "pkg": parts[1], "bin": parts[1], "icon": parts[1], "cat": "openSUSE", "desc": parts[2]})
 
             def _apply():
                 self._apt_results = parsed
                 self._render_cards()
-                self.status_lbl.set_text(f"Found {len(parsed)} APT packages for '{q}'.")
+                self.status_lbl.set_text(f"Found {len(parsed)} packages for '{q}'.")
                 return False
 
             GLib.idle_add(_apply)
@@ -1505,14 +1529,24 @@ class AppInstallerWindow(Gtk.Window):
         self.log_buf.set_text("")
         self.log_toggle.set_active(True)
         self.log_sc.show()
-        self.status_lbl.set_text(f"Running sudo apt {action} {pkg_str}...")
+        self.status_lbl.set_text(f"Running {action} for {pkg_str}...")
         self._pulse_id = GLib.timeout_add(90, lambda: (self.pb.pulse(), self._installing)[1])
 
         def _w():
-            if action == "install":
-                cmd = f"apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg_str}"
+            if shutil.which("apt-get"):
+                if action == "install":
+                    cmd = f"apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg_str}"
+                else:
+                    cmd = f"DEBIAN_FRONTEND=noninteractive apt-get remove -y {pkg_str}"
+            elif shutil.which("pacman"):
+                cmd = f"pacman -S --needed --noconfirm {pkg_str}" if action == "install" else f"pacman -R --noconfirm {pkg_str}"
+            elif shutil.which("dnf"):
+                cmd = f"dnf install -y {pkg_str}" if action == "install" else f"dnf remove -y {pkg_str}"
+            elif shutil.which("zypper"):
+                cmd = f"zypper --non-interactive install {pkg_str}" if action == "install" else f"zypper --non-interactive remove {pkg_str}"
             else:
-                cmd = f"DEBIAN_FRONTEND=noninteractive apt-get remove -y {pkg_str}"
+                GLib.idle_add(self._append_log, "No supported package manager found (apt/pacman/dnf/zypper).\n")
+                return
 
             has_nopass = subprocess.run("sudo -n true", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
             full_cmd = ["sudo", "bash", "-c", cmd] if has_nopass else ["pkexec", "bash", "-c", cmd]

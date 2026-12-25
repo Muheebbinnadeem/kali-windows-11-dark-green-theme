@@ -3118,9 +3118,9 @@ class PowerSignOutOverlay(Gtk.Window):
         actions = [
             ("🔒\nLock", "Locking screen...", "xflock4 || dm-tool lock", False),
             ("🚪\nSign out", "Signing out...", "xfce4-session-logout --logout --fast || xfce4-session-logout --logout", True),
-            ("🌙\nSleep", "Going to sleep...", "systemctl suspend", True),
-            ("🔄\nRestart", "Restarting...", "systemctl reboot || reboot", True),
-            ("⏻\nShut down", "Shutting down...", "systemctl poweroff || poweroff", True),
+            ("🌙\nSleep", "Going to sleep...", "systemctl suspend || loginctl suspend || pm-suspend", True),
+            ("🔄\nRestart", "Restarting...", "systemctl reboot || loginctl reboot || reboot", True),
+            ("⏻\nShut down", "Shutting down...", "systemctl poweroff || loginctl poweroff || poweroff", True),
         ]
         for lbl, msg, cmd, show_spin in actions:
             b = Gtk.Button(label=lbl)

@@ -87,9 +87,26 @@ This self-contained repository transforms **Kali GNU/Linux (XFCE)** into a pixel
 
 ---
 
-## 🚀 Step-by-Step Installation Process (Kali Linux XFCE)
+## 🚀 All-in-One Install Command (Any Linux Distro — XFCE)
 
-Open your Kali Linux terminal and run:
+Works automatically on **Kali Linux**, **Linux Mint**, **antiX**, **Arch Linux / Manjaro / EndeavourOS**, **Ubuntu / Debian / MX Linux**, **Fedora**, and **openSUSE**!
+
+Paste this single command into your terminal:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Muheebbinnadeem/kali-windows-11-dark-green-theme/main/quick-install.sh)
+```
+
+| Distribution | Package Manager | Auto-Handled |
+|---|---|---|
+| **Kali Linux / Debian / Ubuntu / Linux Mint / antiX / MX** | `apt-get` | Yes (auto-installs deps + non-systemd fallback) |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | Yes (auto-installs deps + App Store support) |
+| **Fedora / Nobara** | `dnf` | Yes (auto-installs deps + App Store support) |
+| **openSUSE Tumbleweed / Leap** | `zypper` | Yes (auto-installs deps + App Store support) |
+
+> **Note for antiX / minimal distros:** Run this inside an **XFCE** desktop session (if using IceWM, install XFCE and log into XFCE first).
+
+### Manual Step-by-Step Installation
 
 ```bash
 # 1. Clone this repository
