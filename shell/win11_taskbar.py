@@ -1286,6 +1286,8 @@ class Win11Taskbar(Gtk.Window):
         self.wnck.force_update()
         self.preview_popup = TaskbarPreviewPopup(self.wnck)
         self._pinned_mtime = 0
+        self._hidden_for_fullscreen = False
+        self._watched_xids = set()
 
         self.connect("draw", self._on_draw_bg)
         self.connect("realize", self._on_realize)
@@ -1392,16 +1394,21 @@ class Win11Taskbar(Gtk.Window):
         root_box.pack_end(ShowDesktopSliver(self.wnck), False, False, 0)
         root_box.pack_end(right_box, False, False, 0)
 
-        self.wnck.connect("window-opened", lambda *_: self.sync_windows())
-        self.wnck.connect("window-closed", lambda *_: self.sync_windows())
-        self.wnck.connect("active-window-changed", lambda *_: self.sync_windows())
+        self.wnck.connect("window-opened", self._on_wnck_window_opened)
+        self.wnck.connect("window-closed", lambda *_: (self.sync_windows(), self._check_fullscreen_hide()))
+        self.wnck.connect("active-window-changed", lambda *_: (self.sync_windows(), self._check_fullscreen_hide()))
+        self.wnck.connect("active-workspace-changed", lambda *_: self._check_fullscreen_hide())
+        for w in self.wnck.get_windows():
+            self._watch_window_fs(w)
 
+        GLib.timeout_add(400, self._check_fullscreen_hide)
         GLib.timeout_add(1000, self.poll_config_and_pins)
         GLib.timeout_add(4000, self.qs_pill.refresh_status_async)
         GLib.timeout_add(5000, self.clock_pill.refresh_clock_async)
 
         self._reposition_and_strut()
         self.sync_windows()
+        self._check_fullscreen_hide()
 
     def rebuild_pinned_slots(self):
         self.pinned_defs = load_pinned_apps()
@@ -1469,6 +1476,75 @@ class Win11Taskbar(Gtk.Window):
             if st != self._pinned_mtime:
                 self.rebuild_pinned_slots()
                 self.sync_windows()
+        except Exception:
+            pass
+        return True
+
+    def _on_wnck_window_opened(self, _, win):
+        self._watch_window_fs(win)
+        self.sync_windows()
+        self._check_fullscreen_hide()
+
+    def _watch_window_fs(self, win):
+        if win is None:
+            return
+        try:
+            xid = win.get_xid()
+            if xid in self._watched_xids:
+                return
+            self._watched_xids.add(xid)
+            win.connect("state-changed", lambda *_: self._check_fullscreen_hide())
+            win.connect("geometry-changed", lambda *_: self._check_fullscreen_hide())
+        except Exception:
+            pass
+
+    def _is_window_fullscreen_on_primary(self, w, active_ws, mx, my, mw, mh):
+        if w is None or w.is_minimized():
+            return False
+        wtype = w.get_window_type()
+        if wtype in (Wnck.WindowType.DESKTOP, Wnck.WindowType.DOCK, Wnck.WindowType.SPLASHSCREEN):
+            return False
+        if w.get_name() in ("Win11-Taskbar", "Win11-Taskbar-Muheeb", "Task View", "Voice Assistant", "Windows 11 Power"):
+            return False
+        ws = w.get_workspace()
+        if ws is not None and active_ws is not None and ws != active_ws:
+            return False
+        if w.is_fullscreen():
+            return True
+        if wtype == Wnck.WindowType.NORMAL and not w.is_skip_tasklist():
+            try:
+                wx, wy, ww, wh = w.get_geometry()
+                if wx <= mx + 2 and wy <= my + 2 and ww >= mw - 2 and wh >= mh - 2:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def _check_fullscreen_hide(self):
+        try:
+            mx, my, mw, mh = self._get_geom()
+            active_ws = self.wnck.get_active_workspace()
+            active_win = self.wnck.get_active_window()
+            is_fs = self._is_window_fullscreen_on_primary(active_win, active_ws, mx, my, mw, mh)
+
+            if not is_fs and (active_win is None or active_win.get_name() in ("Win11-Taskbar", "Win11-Taskbar-Muheeb")):
+                stacked = self.wnck.get_windows_stacked()
+                if stacked:
+                    for w in reversed(stacked):
+                        if self._is_window_fullscreen_on_primary(w, active_ws, mx, my, mw, mh):
+                            is_fs = True
+                            break
+
+            if is_fs and not self._hidden_for_fullscreen:
+                self._hidden_for_fullscreen = True
+                self.preview_popup.hide()
+                self.set_keep_above(False)
+                self.hide()
+            elif not is_fs and self._hidden_for_fullscreen:
+                self._hidden_for_fullscreen = False
+                self.show()
+                self.set_keep_above(True)
+                self._reposition_and_strut()
         except Exception:
             pass
         return True
